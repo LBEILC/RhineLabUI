@@ -18,6 +18,7 @@ import { SMAAPass } from "three/addons/postprocessing/SMAAPass.js";
 import { normalizeQuality, type RenderQuality } from "./render-quality";
 import { applyTextureQuality, resizeQuality } from "./quality-renderer";
 import { loadVisit, type Visit } from "./visit";
+import { paperLeft, paperTop, paperHeight } from "./visit-stock";
 import { filmEnabled } from "./film-enabled";
 import { filmField, filmLamp, filmLens, filmLift } from "./film-motion";
 import { applyFilmShader, foldFilm } from "./film-optics";
@@ -61,6 +62,9 @@ const ease = (t: number) => {
   t = THREE.MathUtils.clamp(t, 0, 1);
   return t * t * t * (t * (t * 6 - 15) + 10);
 };
+// Only the structural shell survives in the full Visit experiment.
+const stockShell = new Set(["Frosted_Polymer", "Ivory_Edges", "Optical_Diffuser",
+  "Titanium_Fasteners", "Index_Inlay"]);
 export class ArchiveScene {
   private inputEvents = new AbortController();
   private presence = 1;
@@ -353,9 +357,13 @@ export class ArchiveScene {
     await this.labelMark.decode();
     const [gltf,visit] = await Promise.all([
       new GLTFLoader().loadAsync(assetUrl),
-      this.filmCue ? loadVisit() : undefined,
+      this.filmCue ? loadVisit(this.renderer.capabilities.getMaxAnisotropy()) : undefined,
     ]);
     this.visit=visit;
+    this.appearance.stock = visit?.stock;
+    this.appearance.rotors = visit?.rotors;
+    const stage = this.container.closest<HTMLElement>("#stage");
+    if (stage) stage.dataset.visitStock = String(Boolean(visit?.stock));
     if(visit) visit.installFocus(this.bokeh.materialBokeh);
     gltf.scene.updateMatrixWorld(true);
     const meshes: THREE.Mesh[] = [];
@@ -374,7 +382,8 @@ export class ArchiveScene {
         .scale(1, 1, 1);
       const source = mesh.material as THREE.MeshStandardMaterial;
       const name = source.name.replace(/\.\d+$/, "");
-      if (this.filmCue) foldFilm(geom, name, visit?.reels);
+      if (visit?.rotors && !stockShell.has(name)) continue;
+      if (this.filmCue && !visit?.rotors) foldFilm(geom, name, visit?.reels);
       const mat = source.clone() as THREE.MeshPhysicalMaterial;
       mat.envMapIntensity = 0.6;
       if (name === "Frosted_Polymer") {
@@ -524,6 +533,7 @@ export class ArchiveScene {
     }
     this.shadowCoverage = new ArchiveShadowCoverage(this.instances.find(mesh => mesh.castShadow)!);
     this.scene.add(this.shadowCoverage.mesh);
+    visit?.rotors?.attach(this.model);
     this.labelCanvas.width = 1024;
     this.labelCanvas.height = 440;
     this.labelTexture = new THREE.CanvasTexture(this.labelCanvas);
@@ -540,6 +550,7 @@ export class ArchiveScene {
       }),
     );
     label.position.set(-1.36, 3.04, 0.255);
+    visit?.stock?.mount(label);
     this.model.add(label);
     this.appearance.prepare(this.model);
     this.appearance.apply(this.model, 0);
@@ -570,16 +581,18 @@ export class ArchiveScene {
         /\.\d+$/,
         "",
       );
+      if (this.visit?.rotors && !stockShell.has(name)) return;
       const mesh = new THREE.Mesh(
         object.geometry.clone().applyMatrix4(object.matrixWorld),
         object.material,
       );
       mesh.userData.surface = name;
-      if (this.filmCue) foldFilm(mesh.geometry, name, this.visit?.reels);
+      if (this.filmCue && !this.visit?.rotors) foldFilm(mesh.geometry, name, this.visit?.reels);
       mesh.userData.assemblyPart = object.userData.assemblyPart;
       model.add(mesh);
       meshes.push(mesh);
     });
+    if (this.visit?.rotors) meshes.push(...this.visit.rotors.attach(model, true));
     this.appearance.prepare(model);
     this.appearance.apply(model, 1);
     this.appearance.setClarity(model, this.modelClarity());
@@ -602,6 +615,8 @@ export class ArchiveScene {
     );
     label.position.set(-1.36, 3.04, 0.255);
     label.userData.assemblyPart = "cover";
+    this.visit?.stock?.mount(label);
+    this.visit?.stock?.print(label.material);
     label.userData.themeAmount = themeMaterial(label.material, "Printed_Canvas");
     label.userData.themeAmount.value = this.themeAmount;
     model.add(label);
@@ -827,6 +842,11 @@ export class ArchiveScene {
   private drawLabel(index: number) {
     if (!this.labelTexture) return;
     const c = this.labelCanvas.getContext("2d")!;
+    if (this.visit?.stock) {
+      this.visit.stock.draw(c, index);
+      this.labelTexture.needsUpdate = true;
+      return;
+    }
     c.fillStyle = this.filmCue ? "#ddd3c9" : "#e6e2d9";
     c.fillRect(0, 0, 1024, 440);
     c.fillStyle = "#171713";
@@ -1397,6 +1417,10 @@ export class ArchiveScene {
     };
     const fieldCache = new Map<number, Map<number, number>>();
     const calculateField = (row: number, lane: number) => {
+      if (lens && this.visit?.stock && row === selectedRow && lane === selectedLane && sourceFrame >= 756) {
+        const align = ease((sourceFrame - 756) / 12) * (1 - ease((sourceFrame - 819) / 25));
+        return THREE.MathUtils.lerp(filmField(0, 0, sourceFrame), this.visit.stock.topOffset() - this.lift.value, align);
+      }
       if (lens && this.visit && Number.isInteger(row) && (lane !== selectedLane || row !== selectedRow)) {
         const n = row - selectedRow;
         const l = THREE.MathUtils.clamp(lane - selectedLane, -2, 2);
@@ -1618,7 +1642,10 @@ export class ArchiveScene {
       cameraAim.y += 1.85 + (this.model.position.y - chosen.y) * ease((sourceFrame - 732) / 11);
       cameraAim.z += .206;
       cameraAim.addScaledVector(right, (960 - x) / pixelScale);
-      cameraAim.addScaledVector(up, (y - 540 + 9 * ease((sourceFrame-965)/20)) / pixelScale);
+      const register = this.visit?.stock
+        ? -31 * ease((sourceFrame-763)/22) * (1-ease((sourceFrame-816)/25))
+        : 9 * ease((sourceFrame-965)/20);
+      cameraAim.addScaledVector(up, (y - 540 + register) / pixelScale);
     } else if (cinematic) {
       const earlyTurn = ease((shot - 27.3) / 1.3);
       const finalTurn = ease((shot - 28.6) / 5.4);
@@ -1932,12 +1959,15 @@ export class ArchiveScene {
     };
     return {
       visit: this.visit?.tray.attributes.position.count,
+      stock: !!this.visit?.stock,
+      rotors: this.visit?.rotors?.counts,
+      surfaces: this.model.children.map(m => m.userData.surface ?? "Label"),
       film: this.filmCue?.value.toArray(),
       decryption: { ...this.decryption.frame, clarity: this.decryption.clarity, modelClarity: this.modelClarity() },
       topLeft: project(-2.5, 3.7, 0),
       topRight: project(2.5, 3.7, 0),
-      labelTopLeft: project(-1.855, 3.27, 0.255),
-      labelBottomLeft: project(-1.855, 2.81, 0.255),
+      labelTopLeft: this.visit?.stock ? project(paperLeft, paperTop, .22) : project(-1.855, 3.27, 0.255),
+      labelBottomLeft: this.visit?.stock ? project(paperLeft, paperTop - paperHeight, .22) : project(-1.855, 2.81, 0.255),
       modelPosition: this.model.position
         .toArray()
         .map((v) => Math.round(v * 10000) / 10000),

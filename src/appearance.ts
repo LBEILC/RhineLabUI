@@ -3,6 +3,8 @@ import { glassRevealGLSL, frostedTransmissionGLSL, FROSTED_ROUGHNESS } from "./g
 import { internalOpticsFragment } from "./internal-optics.ts";
 import { applyFilmShader } from "./film-optics.ts";
 import { themeMaterial } from "./theme-material.ts";
+import type { VisitStock } from "./visit-stock.ts";
+import type { VisitRotors } from "./visit-rotors.ts";
 
 type Surface = THREE.MeshPhysicalMaterial;
 type Palette = { high: Surface; low?: Surface };
@@ -10,6 +12,8 @@ type Palette = { high: Surface; low?: Surface };
 // The array and selected file share geometry. Morph their surface properties
 // on one mesh so transparent shells never overlap during a quality change.
 export class CardAppearance {
+  stock?: VisitStock;
+  rotors?: VisitRotors;
   private readonly filmCue?: THREE.IUniform<THREE.Vector4>;
   constructor(filmCue?: THREE.IUniform<THREE.Vector4>) {
     this.filmCue = filmCue;
@@ -28,8 +32,13 @@ export class CardAppearance {
     for (const child of group.children) {
       const mesh = child as THREE.Mesh;
       const name = mesh.userData.surface as string;
+      if (this.rotors && name === "Visit_Rotor") {
+        this.rotors.prepare(mesh);
+        continue;
+      }
       const palette = this.palettes.get(name);
       if (!palette) {
+        this.stock?.print(mesh.material as THREE.MeshBasicMaterial);
         mesh.userData.themeAmount = themeMaterial(mesh.material as THREE.Material, "Printed_Canvas");
         continue;
       }
@@ -88,7 +97,13 @@ export class CardAppearance {
             "#include <color_fragment>\nfloat coverage = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\nif (archiveQuality <= coverage) discard;",
           );
         }
-        if (this.filmCue) applyFilmShader(shader, name, this.filmCue, false, mesh.userData.filmAssembly, mat.userData.visitReels);
+        if (this.stock && name === "Frosted_Polymer")
+          this.stock.surface(shader, mesh.userData.filmAssembly);
+        else if (this.filmCue) {
+          applyFilmShader(shader, name, this.filmCue, false, mesh.userData.filmAssembly, mat.userData.visitReels);
+          if (name === "Titanium_Fasteners" || name === "Index_Inlay")
+            this.stock?.hardware(shader, name === "Index_Inlay");
+        }
       };
       mat.customProgramCacheKey = () =>
         `archive-surface-clarity-${Boolean(this.filmCue)}-${name}-${Boolean(palette.low)}`;
@@ -146,6 +161,11 @@ export class CardAppearance {
   apply(group: THREE.Group, value: number) {
     for (const child of group.children) {
       const mesh = child as THREE.Mesh;
+      if (mesh.userData.surface === "Visit_Rotor") {
+        mesh.userData.appearance.value = value;
+        mesh.visible = value > .001;
+        continue;
+      }
       const palette = this.palettes.get(mesh.userData.surface);
       if (!palette) {
         // The printed canvas belongs to this file, including returning copies.

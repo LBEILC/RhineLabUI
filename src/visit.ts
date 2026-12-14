@@ -1,5 +1,11 @@
 import * as THREE from "three";
 import { sampleCurve } from "./decryption";
+import { VisitStock } from "./visit-stock";
+import { VisitRotors } from "./visit-rotors";
+
+const plates = import.meta.glob<string>("../.tools/visit-stock.json", {
+  query: "?url", import: "default", eager: true,
+});
 
 // Geometry and shader parameters extracted by art/extract_visit.py. Optional on
 // clean checkouts. These are object-local 1D color ramps, not film images.
@@ -8,15 +14,29 @@ const files = import.meta.glob<string>("../.tools/visit-*.bin", {
   import: "default",
   eager: true,
 });
-export async function loadVisit() {
+export async function loadVisit(filtering: number) {
   const url = files["../.tools/visit-daylight.bin"];
   if (!url) return;
-  const res = await fetch(url);
+  const plate = plates["../.tools/visit-stock.json"];
+  const full = plate && files["../.tools/visit-rotors.bin"] &&
+    new URLSearchParams(location.search).get("stock") !== "0";
+  const [res, stock, rotors] = await Promise.all([
+    fetch(url),
+    full ? fetch(plate).then(r => r.json()) : undefined,
+    full ? fetch(files["../.tools/visit-rotors.bin"]).then(r => r.arrayBuffer()) : undefined,
+  ]);
   if (!res.ok) throw Error("Visit data unavailable");
-  return new Visit(await res.arrayBuffer());
+  const visit = new Visit(await res.arrayBuffer());
+  if (stock && rotors) {
+    visit.stock = new VisitStock(stock, filtering);
+    visit.rotors = new VisitRotors(rotors);
+  }
+  return visit;
 }
 
 export class Visit {
+  stock?: VisitStock;
+  rotors?: VisitRotors;
   readonly tray: THREE.BufferGeometry;
   readonly reels: THREE.BufferGeometry;
   readonly material = new THREE.MeshBasicMaterial({
@@ -109,6 +129,7 @@ export class Visit {
       `,
         );
       shader.fragmentShader =
+        (this.stock ? "#define VISIT_STOCK\n" : "") +
         fragment +
         shader.fragmentShader.replace(
           "#include <opaque_fragment>",
@@ -150,6 +171,7 @@ export class Visit {
     );
   }
   update(source: number | null, detail: number, dark: number) {
+    this.stock?.update(source);
     const f = THREE.MathUtils.clamp(source ?? 789, 673, 1024);
     this.frame.value = f;
     this.pitch.value =
@@ -211,9 +233,16 @@ export class Visit {
         f,
       );
       this.softness.value.set(a * 1.18, b * 1.17, 2.01, b * 0.043 * (1 - dark));
+      if (this.stock) {
+        const sharp = THREE.MathUtils.smoothstep(f, 756, 779);
+        this.softness.value.x *= 1 - .79 * sharp;
+        this.softness.value.z *= 1 - .93 * sharp;
+      }
     }
   }
   dispose() {
+    this.stock?.mould.dispose();
+    this.rotors?.ramps.dispose();
     this.light.dispose();
     this.ramps.dispose();
     this.reels.dispose();
@@ -307,6 +336,17 @@ vec3 laminate(){
     c+=vec3(.131,.104,.081)*exp(-abs(u-.006)*103.);
   }
   if(part==3||part==4)c=mix(c,top,.72);
+  #ifdef VISIT_STOCK
+  float inspection = mix(.75,smoothstep(754.,780.,visitTime),a);
+  vec3 resin=c;
+  if(part==1||part==7)resin=mix(plane,top,.33)+.028;
+  if(part==3||part==4)resin=mix(plane,vec3(.868,.81,.762),.41);
+  if(part==2||part==8)resin=mix(wall,c,.41);
+  if(part==9||part==10)resin=mix(plane,vec3(.34,.25,.19),.22);
+  if(part>10)resin=part==12||part==14?vec3(.96,.884,.82):
+    (part==11?plane*.65:part==13?vec3(.249,.17,.11):vec3(.08,.052,.037));
+  c=mix(c,resin,inspection);
+  #endif
   c*=mix(vec3(1.053,.986,.913),vec3(1.),smoothstep(.52,.8,c.g));
   if(part==1)c=mix(c,vec3(.91,.765,.63),.105*(1.-lamp));
   float air=weight(17.,y/max(.001,visitValues[6]))+visitValues[7]*weight(18.,x);
@@ -322,6 +362,12 @@ vec3 laminate(){
   air+=a*(distant+.69*smoothstep(11.,17.,-visitShelf.y));
   air*=1.-shade*.38-daylight*.14;
   c*=mix(vec3(1.),vec3(.988,.939,.893),shade);
+  #ifdef VISIT_STOCK
+  c=mix(c,vec3(.85,.775,.726),.105*inspection);
+  c=mix(c,vec3(dot(c,vec3(.25,.55,.2))),.29*inspection);
+  if(part==0||part==1) c*=1.-.12*inspection*exp(-abs(z-.03)*6.);
+  if(part==2) c+=.069*inspection*smoothstep(.22,.48,z);
+  #endif
   air+=.14*(1.-a)*smoothstep(.41,.63,x)*(1.-smoothstep(.64,.86,x));
   vec3 light=mix(unmap(c),vec3(1.184,1.073,.997),clamp(air,0.,1.));
   vec3 smoke=vec3(.037,.049,.055)*(.24+1.34*c.g);

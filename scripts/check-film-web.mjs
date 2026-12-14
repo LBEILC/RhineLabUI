@@ -169,6 +169,36 @@ if (local) {
     "Visit mesh indices, data lengths and optical cavity bounds passed.",
   );
 }
-console.log(
-  "Film lens, lamp, waves, reveal, return and folded assembly passed.",
-);
+const rotors = await readFile(
+  new URL("../.tools/visit-rotors.bin", import.meta.url),
+).catch((e) => {
+  if (e.code !== "ENOENT") throw e;
+});
+if (rotors) {
+  const { VisitRotors } = await import("../src/visit-rotors.ts");
+  const data = new VisitRotors(Uint8Array.from(rotors).buffer);
+  assert.deepEqual(data.counts, {
+    meshes: 82, curves: 107, materials: 55, triangles: 257488,
+  });
+  const assembly = new THREE.Group();
+  const parts = data.attach(assembly, true);
+  assert.deepEqual(parts.map(m => m.userData.assemblyPart), ["optical-core", "optical-lenses"]);
+  for (const mesh of parts) {
+    const { index, attributes: { position, coating } } = mesh.geometry;
+    for (const i of index.array) assert.ok(i < position.count);
+    for (let i = 0; i < position.count; i++) {
+      assert.ok(position.getZ(i) > -.038 && position.getZ(i) < .174);
+      assert.ok(coating.getX(i) < data.counts.materials);
+    }
+    data.prepare(mesh);
+    assert.equal(mesh.material.depthWrite, false);
+    assert.equal(mesh.material.blending, THREE.CustomBlending);
+  }
+  const plate = JSON.parse(await readFile(new URL("../.tools/visit-stock.json", import.meta.url)));
+  assert.equal(plate.layers.length, 148);
+  assert.equal(plate.label.length, 22);
+  assert.ok(plate.label.some(x => x[1] === "NO.001" && x[4].includes("Z")));
+  assert.ok(plate.samples.every(row => row.length === 27 && row.every(Number.isFinite)));
+  console.log("Visit direct rotors, coating indices and sleeve paths passed.");
+}
+console.log("Film lens, lamp, waves, reveal, return and folded assembly passed.");

@@ -706,6 +706,9 @@ button {
 .back-button:hover {
   color: #946b3c;
 }
+[data-visit-stock="true"][data-layout="desktop"] .back-button {
+  top: 239px;
+}
 .object-caption {
   position: absolute;
   left: 60px;
