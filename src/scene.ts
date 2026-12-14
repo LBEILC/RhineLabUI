@@ -17,6 +17,10 @@ import { BokehPass } from "three/addons/postprocessing/BokehPass.js";
 import { SMAAPass } from "three/addons/postprocessing/SMAAPass.js";
 import { normalizeQuality, type RenderQuality } from "./render-quality";
 import { applyTextureQuality, resizeQuality } from "./quality-renderer";
+import { loadVisit, type Visit } from "./visit";
+import { filmEnabled } from "./film-enabled";
+import { filmField, filmLamp, filmLens, filmLift } from "./film-motion";
+import { applyFilmShader, foldFilm } from "./film-optics";
 import { CardAppearance } from "./appearance";
 import { configureInternalOptics } from "./internal-optics";
 import { DecryptionController } from "./decryption";
@@ -77,6 +81,7 @@ export class ArchiveScene {
     this.cancelPointer();
     disposeThreeTree(this.scene);
     this.appearance.disposeSources();
+    this.visit?.dispose();
     this.model.clear();
     this.outgoing = [];
     this.instances = [];
@@ -99,6 +104,7 @@ export class ArchiveScene {
     if (this.superPerformance === enabled) return;
     this.superPerformance = enabled;
     for (const inst of this.instances) {
+      if(this.visit) continue;
       const original = (inst.userData.fullMaterial ??= inst.material) as THREE.MeshPhysicalMaterial;
       if (enabled && !inst.userData.fastMaterial) {
         const fast = original.clone();
@@ -181,7 +187,9 @@ export class ArchiveScene {
   private extraCoverage = false;
   setArchiveCoverage(extra: boolean) { this.extraCoverage = extra; }
   private model = new THREE.Group();
-  private appearance = new CardAppearance();
+  private visit?: Visit;
+  private readonly filmCue?: THREE.IUniform<THREE.Vector4>;
+  private readonly appearance: CardAppearance;
   private decryption = new DecryptionController();
   private cursor = new THREE.Vector2();
   private raycaster = new THREE.Raycaster();
@@ -256,6 +264,8 @@ export class ArchiveScene {
     private readonly deferSelectionPulse = false,
     private readonly lightingLook: LightingLook = "baseline",
   ) {
+    if (filmEnabled) this.filmCue = { value: new THREE.Vector4(0,0,0,0) };
+    this.appearance = new CardAppearance(this.filmCue);
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: false,
@@ -341,9 +351,12 @@ export class ArchiveScene {
   async load(assetUrl = publicAsset("assets/archive-cassette.glb")) {
     this.labelMark.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(labelMarkSvg)}`;
     await this.labelMark.decode();
-    const gltf = await new GLTFLoader().loadAsync(
-      assetUrl,
-    );
+    const [gltf,visit] = await Promise.all([
+      new GLTFLoader().loadAsync(assetUrl),
+      this.filmCue ? loadVisit() : undefined,
+    ]);
+    this.visit=visit;
+    if(visit) visit.installFocus(this.bokeh.materialBokeh);
     gltf.scene.updateMatrixWorld(true);
     const meshes: THREE.Mesh[] = [];
     gltf.scene.traverse((o) => {
@@ -361,6 +374,7 @@ export class ArchiveScene {
         .scale(1, 1, 1);
       const source = mesh.material as THREE.MeshStandardMaterial;
       const name = source.name.replace(/\.\d+$/, "");
+      if (this.filmCue) foldFilm(geom, name, visit?.reels);
       const mat = source.clone() as THREE.MeshPhysicalMaterial;
       mat.envMapIntensity = 0.6;
       if (name === "Frosted_Polymer") {
@@ -402,6 +416,20 @@ export class ArchiveScene {
         mat.metalness = 0.08;
       }
       configureInternalOptics(name, mat);
+      if (this.filmCue && name === "Optical_Film") {
+        // Blend in the opaque capture so the outer glass can refract both spans.
+        mat.blending = THREE.CustomBlending;
+        mat.blendSrc = THREE.SrcAlphaFactor;
+        mat.blendDst = THREE.OneMinusSrcAlphaFactor;
+        // Preserve the transmission buffer's coverage under the ribbon.
+        mat.blendSrcAlpha = THREE.OneFactor;
+        mat.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
+        mat.side = visit ? THREE.DoubleSide : THREE.FrontSide;
+        mat.userData.visitReels = Boolean(visit);
+        mat.depthWrite = false;
+        mat.opacity = .66;
+        mat.userData.opticalOrder = 26;
+      }
       if (name === "Carbon_Ink") continue;
       const selectedMesh = new THREE.Mesh(geom, mat);
       selectedMesh.userData.surface = name;
@@ -466,7 +494,15 @@ export class ArchiveScene {
       }
       this.appearance.register(name, mat, arrayMat);
       this.themeAttribute ??= new THREE.InstancedBufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage);
+      if(visit) continue;
       geom.setAttribute("archiveTheme", this.themeAttribute);
+      if (this.filmCue) {
+        const cue = this.filmCue, before = arrayMat.onBeforeCompile;
+        arrayMat.onBeforeCompile = (shader, renderer) => {
+          before.call(arrayMat, shader, renderer);
+          applyFilmShader(shader, name, cue, true);
+        };
+      }
       themeMaterial(arrayMat, name, true, this.subduedIndex);
       const inst = new THREE.InstancedMesh(geom, arrayMat, count);
       // All surfaces move rigidly together; share the transform buffer on the GPU.
@@ -476,6 +512,15 @@ export class ArchiveScene {
       inst.frustumCulled = false;
       this.instances.push(inst);
       this.scene.add(inst);
+    }
+    if(visit){
+      visit.tray.setAttribute("archiveTheme",this.themeAttribute!);
+      const bank=new THREE.InstancedMesh(visit.tray,visit.material,count);
+      bank.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      bank.castShadow=true;
+      bank.frustumCulled=false;
+      this.instances.push(bank);
+      this.scene.add(bank);
     }
     this.shadowCoverage = new ArchiveShadowCoverage(this.instances.find(mesh => mesh.castShadow)!);
     this.scene.add(this.shadowCoverage.mesh);
@@ -530,6 +575,7 @@ export class ArchiveScene {
         object.material,
       );
       mesh.userData.surface = name;
+      if (this.filmCue) foldFilm(mesh.geometry, name, this.visit?.reels);
       mesh.userData.assemblyPart = object.userData.assemblyPart;
       model.add(mesh);
       meshes.push(mesh);
@@ -562,7 +608,7 @@ export class ArchiveScene {
     meshes.push(label);
     return {
       model,
-      setClarity: (value: number) => this.appearance.setClarity(model, value),
+      setClarity: (value: number, spread = 0) => this.appearance.setClarity(model, value, spread),
       dispose: () => {
         for (const mesh of meshes) {
           mesh.geometry.dispose();
@@ -781,18 +827,18 @@ export class ArchiveScene {
   private drawLabel(index: number) {
     if (!this.labelTexture) return;
     const c = this.labelCanvas.getContext("2d")!;
-    c.fillStyle = "#e6e2d9";
+    c.fillStyle = this.filmCue ? "#ddd3c9" : "#e6e2d9";
     c.fillRect(0, 0, 1024, 440);
     c.fillStyle = "#171713";
     c.fillRect(12, 12, 1000, 6);
     c.fillRect(12, 419, 1000, 3);
-    c.font = "bold 81px MiSans";
+    c.font = this.filmCue ? '76px "Rhine Novecento Bold", MiSans' : "bold 81px MiSans";
     c.fillText("RHINE LAB, LLC.", 22, 116);
-    c.font = "32px MiSans";
-    c.fillStyle = "#878476";
+    c.font = this.filmCue ? '38px "Rhine Novecento Normal", MiSans' : "32px MiSans";
+    c.fillStyle = this.filmCue ? "#514940" : "#878476";
     c.fillText("INTERNAL DATABASE", 25, 174);
     c.fillStyle = "#171713";
-    c.font = "bold 130px MiSans";
+    c.font = this.filmCue ? '118px "Rhine Novecento DemiBold", MiSans' : "bold 130px MiSans";
     c.fillText("NO." + String(index + 1).padStart(3, "0"), 22, 360);
     c.fillRect(782, 32, 221, 39);
     c.fillStyle = "#eee9de";
@@ -1215,6 +1261,17 @@ export class ArchiveScene {
     this.renderer.domElement.style.opacity = String(THREE.MathUtils.clamp(this.presence / .16, 0, 1));
     this.theme.beginFrame();
     themeEnvironment(this.scene, this.renderer, this.themeAmount);
+    if (this.visit) {
+      // The compositor applies ACES to the clear color too. Match the
+      // unlit end of the laminate node group to avoid a horizon seam.
+      const paper = 1 - this.themeAmount;
+      const bg = this.scene.background as THREE.Color;
+      bg.r += .36 * paper;
+      bg.g += .28 * paper;
+      bg.b += .237 * paper;
+      (this.scene.fog as THREE.Fog).color.copy(bg);
+      this.scene.getObjectByName("archive-floor")!.visible = !cinematic;
+    }
     const blend = 1 - Math.exp(-dt * (this.motion.selectionTransition ? 2.8 : 35));
     const detailBlend = 1 - Math.exp(-dt * (this.motion.detailTransition ? 2.8 : 35));
     this.reveal = cinematic
@@ -1224,6 +1281,14 @@ export class ArchiveScene {
       ? THREE.MathUtils.lerp(this.rotation, this.targetRotation, detailBlend)
       : returnStep(this.rotation, dt, !this.motion.detailTransition);
     const shot = cinematic?.time ?? 29.1;
+    const sourceFrame = (shot + 5) * 25;
+    this.visit?.update(cinematic ? sourceFrame : null, this.detail,this.themeAmount);
+    const lens = this.filmCue && cinematic ? filmLens(sourceFrame) : null;
+    if (this.filmCue) {
+      const strength = ease((sourceFrame - 715) / 3) * (1 - ease((sourceFrame - 821) / 19));
+      this.filmCue.value.set(lens ? filmLamp(sourceFrame) : 0, lens ? strength : 0,
+        lens ? 1 : .58, lens ? ease((sourceFrame - 945) / 35) : this.detail);
+    }
     if (cinematic) {
       this.scanTime = shot;
       this.scanBlend = 1;
@@ -1277,7 +1342,7 @@ export class ArchiveScene {
     if (cinematic) {
       this.rail.value = 0;
       this.rail.velocity = 0;
-      this.lift.value = extraction(shot);
+      this.lift.value = lens ? filmLift(sourceFrame) : extraction(shot);
       this.lift.velocity = 0;
       this.shoulder.value = selectedRow;
       this.laneFocus.value = selectedLane;
@@ -1332,6 +1397,13 @@ export class ArchiveScene {
     };
     const fieldCache = new Map<number, Map<number, number>>();
     const calculateField = (row: number, lane: number) => {
+      if (lens && this.visit && Number.isInteger(row) && (lane !== selectedLane || row !== selectedRow)) {
+        const n = row - selectedRow;
+        const l = THREE.MathUtils.clamp(lane - selectedLane, -2, 2);
+        return this.visit.height(l, THREE.MathUtils.clamp(n, -17, 14)) -
+          .102 * Math.min(6, Math.max(0, n - 14, -17 - n));
+      }
+      if (lens) return filmField(row - selectedRow, lane - selectedLane, sourceFrame);
       if (cinematic)
         return cinematicField(
           row,
@@ -1431,7 +1503,7 @@ export class ArchiveScene {
     // Reference 26.92–27.76: the array travels horizontally into a white field.
     const entry = cinematic ? ease((shot - 21.9) / 0.86) : this.reveal;
     const entranceTime = THREE.MathUtils.clamp((shot - 21.92) / 0.75, 0, 1);
-    const entryZ = cinematic
+    const entryZ = lens ? -17 * (1 - THREE.MathUtils.clamp((sourceFrame - 673) / 17, 0, 1)) ** 2 : cinematic
       ? -23 * (1 - entranceTime) ** 2
       : -28 * (1 - entry);
     for (let i = this.outgoing.length - 1; i >= 0; i--) {
@@ -1519,7 +1591,7 @@ export class ArchiveScene {
     const responsiveOpening = Boolean(cinematic) && this.container.closest<HTMLElement>("[data-layout]")?.dataset.layout === "opening";
     const openingAspect = responsiveOpening ? this.container.clientWidth / this.container.clientHeight / (16 / 9) : 1;
     const openingSpan = (value: number) => value / Math.min(1, openingAspect);
-    const distance = THREE.MathUtils.lerp(
+    const distance = lens?.distance ?? THREE.MathUtils.lerp(
       THREE.MathUtils.lerp(28 + 7 * orbit, 140, settle),
       72,
       detail,
@@ -1535,7 +1607,19 @@ export class ArchiveScene {
       Math.sin(elevation),
       Math.cos(yaw) * Math.cos(elevation),
     );
-    if (cinematic) {
+    if (lens) {
+      const { yaw, elevation, x, y } = lens;
+      viewDirection.set(-Math.sin(yaw) * Math.cos(elevation), Math.sin(elevation), Math.cos(yaw) * Math.cos(elevation));
+      const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0), viewDirection).normalize();
+      const up = new THREE.Vector3().crossVectors(viewDirection, right);
+      // Solve around the front plane, with no lateral offset on the file.
+      const pixelScale = 1080 / openingSpan(lens.span);
+      cameraAim.copy(chosen);
+      cameraAim.y += 1.85 + (this.model.position.y - chosen.y) * ease((sourceFrame - 732) / 11);
+      cameraAim.z += .206;
+      cameraAim.addScaledVector(right, (960 - x) / pixelScale);
+      cameraAim.addScaledVector(up, (y - 540 + 9 * ease((sourceFrame-965)/20)) / pixelScale);
+    } else if (cinematic) {
       const earlyTurn = ease((shot - 27.3) / 1.3);
       const finalTurn = ease((shot - 28.6) / 5.4);
       const shotYaw =
@@ -1552,7 +1636,7 @@ export class ArchiveScene {
         .lerp(new THREE.Vector3(-0.277, 0.238, 0.931), detail)
         .normalize();
     }
-    if (cinematic) {
+    if (cinematic && !lens) {
       const pan = ease((shot - 25.4) / 0.95);
       const right = new THREE.Vector3()
         .crossVectors(new THREE.Vector3(0, 1, 0), viewDirection)
@@ -1562,7 +1646,7 @@ export class ArchiveScene {
         -2.05 * (1 - pan) * ease((shot - 24.2) / 0.8),
       );
     }
-    if (cinematic && shot >= 25.05 && shot <= 27.3) {
+    if (!lens && cinematic && shot >= 25.05 && shot <= 27.3) {
       // Frames 760–785: the camera carries the same physical column from the
       // right into the selected position while the neighboring crests subside.
       const pan = ease((shot - 25.4) / 1.05);
@@ -1586,7 +1670,7 @@ export class ArchiveScene {
       );
       cameraAim.lerp(anchorAim, ease((shot - 25.05) / 0.35));
     }
-    if (cinematic && shot > 27.3) {
+    if (!lens && cinematic && shot > 27.3) {
       const close = ease((shot - 27.3) / 6.7);
       const extractionCamera = ease((shot - 27.3) / 1.25);
       const screenX = THREE.MathUtils.lerp(
@@ -1655,7 +1739,7 @@ export class ArchiveScene {
     this.camera.fov = THREE.MathUtils.lerp(
       this.camera.fov,
       THREE.MathUtils.radToDeg(
-        2 * Math.atan((cinematic ? openingSpan(THREE.MathUtils.lerp(span, 5.9, detail)) : framing.span) / (2 * distance)),
+        2 * Math.atan((cinematic ? openingSpan(lens?.span ?? THREE.MathUtils.lerp(span, 5.9, detail)) : framing.span) / (2 * distance)),
       ),
       cameraBlend,
     );
@@ -1668,6 +1752,10 @@ export class ArchiveScene {
     fog.near = renderedDistance + THREE.MathUtils.lerp(5 - 4 * fogTheme, -1, detail);
     fog.far = renderedDistance + THREE.MathUtils.lerp(25 - 9 * fogTheme, 12, detail);
 
+    if (lens) {
+      fog.near += 4 * (1-detail);
+      fog.far += 5 * (1-detail);
+    }
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
     // Music can depend on projected X; invalidate after the camera advances.
@@ -1675,10 +1763,21 @@ export class ArchiveScene {
     // Build and compact the instance set only after the actual damped camera
     // is final for this frame. Picking uses the same packed index-to-cell map.
     const fixed = (Boolean(cinematic) || !this.looping) && !responsiveOpening;
-    this.cells = fixed ? Array.from({ length: 160 }, (_, i) => poolCell(i))
-      : this.visibility.update(this.camera, fog.far, trackX, entryZ + this.rail.value, this.extraCoverage);
+    const pitch = lens && this.visit ? this.visit.pitch.value : ROW_SPACING;
+    const trackZ = entryZ + this.rail.value + (selectedRow-15.5)*(ROW_SPACING-pitch);
+    this.cells = fixed ? Array.from({ length: 160 }, (_, i) => {
+      const cell = poolCell(i);
+      // Keep 32 slots per lane around the moving focus. The daylight
+      // mesh has a narrower pitch than the standard cassette.
+      if (lens) cell.row -= this.visit ? 2 : 5;
+      return cell;
+    })
+      : this.visibility.update(this.camera, fog.far, trackX, trackZ, this.extraCoverage, pitch);
     const hidden = new Set(this.outgoing.map(o => cellKey(o.cell)));
-    hidden.add(cellKey(this.selectedCell));
+    // In Visit the travelling lamp first strikes an ordinary linked tray.
+    // Switch to the inspection geometry under the flare, at the same position.
+    this.model.visible = !this.visit || !lens || sourceFrame >= 756;
+    if (this.model.visible) hidden.add(cellKey(this.selectedCell));
     this.drawnCells = [];
     this.relayPoints.clear();
     this.drawCoverage.update(this.camera);
@@ -1690,13 +1789,13 @@ export class ArchiveScene {
       if (hidden.has(cellKey(cell))) continue;
       const x = (lane - 2) * COLUMN_SPACING - trackX;
       const y = -4.6 + field(row, lane) + hoverLift(cell) - this.presentationDrop(cell);
-      const z = (row - 15.5) * ROW_SPACING + entryZ + this.rail.value;
+      const z = (row - 15.5) * pitch + trackZ;
       if (!fixed && !this.visibility.intersects(x, y, z)) continue;
 
-      const slope = field(row + .5, lane) - field(row - .5, lane);
+      const slope = lens && this.visit ? 0 : field(row + .5, lane) - field(row - .5, lane);
       this.dummy.position.set(x, y, z);
       this.dummy.rotation.set(slope * .024 * (1 - detail), 0, 0);
-      this.dummy.scale.setScalar(1);
+      this.dummy.scale.set(1,1,lens && this.visit ? .76 : 1);
       this.dummy.updateMatrix();
       if (play.enabled) this.relayPoints.set(cellKey(cell), { cell: { ...cell }, point: new THREE.Vector3(0, 3.5, 0).applyMatrix4(this.dummy.matrix) });
       this.shadowCoverage?.add(this.dummy.matrix);
@@ -1769,6 +1868,7 @@ export class ArchiveScene {
       state.invalidate();
     } else {
       state.begin();
+      if (this.filmCue) state.floats(...this.filmCue.value.toArray());
       state.floats(...this.camera.projectionMatrix.elements, ...this.camera.matrixWorldInverse.elements,
         ...this.camera.position.toArray(),
         fog.near, fog.far, this.themeAmount, this.subduedIndex.value,
@@ -1831,6 +1931,8 @@ export class ArchiveScene {
       return [Math.round((p.x + 1) * this.container.clientWidth / 2), Math.round((1 - p.y) * this.container.clientHeight / 2)];
     };
     return {
+      visit: this.visit?.tray.attributes.position.count,
+      film: this.filmCue?.value.toArray(),
       decryption: { ...this.decryption.frame, clarity: this.decryption.clarity, modelClarity: this.modelClarity() },
       topLeft: project(-2.5, 3.7, 0),
       topRight: project(2.5, 3.7, 0),

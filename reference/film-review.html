@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>档案盒光学实验 · Rhine Lab</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #efebe6;
+      color: #242420;
+      font:
+        14px/1.5 "Microsoft YaHei",
+        sans-serif;
+      --ink: #242420;
+      --line: #cfc8be;
+      --accent: #a06027;
+    }
+    main {
+      margin: auto;
+      padding: clamp(16px, 3vw, 64px);
+      max-width: 2200px;
+    }
+    header,
+    nav,
+    .bar,
+    figcaption,
+    .links {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header,
+    figcaption {
+      justify-content: space-between;
+    }
+    small,
+    output,
+    b {
+      font:
+        600 12px/1.45 Consolas,
+        monospace;
+      letter-spacing: 0.045em;
+    }
+    small {
+      color: #716a61;
+    }
+    h1 {
+      font-size: clamp(22px, 2.3vw, 38px);
+      letter-spacing: 0.02em;
+      margin: 6px 0;
+      font-weight: 600;
+    }
+    a,
+    button,
+    select {
+      font: inherit;
+      background: transparent;
+      color: inherit;
+      border: 0;
+      cursor: pointer;
+    }
+    a {
+      text-decoration: none;
+      border-bottom: 1px solid;
+      padding: 8px 0;
+    }
+    button,
+    select {
+      padding: 9px 14px;
+      border: 1px solid var(--line);
+    }
+    button:hover,
+    a:hover {
+      color: var(--accent);
+    }
+    button[aria-pressed="true"],
+    #play {
+      background: var(--ink);
+      color: #fff;
+      border-color: transparent;
+    }
+    nav {
+      margin: 24px 0 18px;
+      gap: 8px;
+    }
+    #panes {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    figure {
+      margin: 0;
+      min-width: 0;
+      border-top: 1px solid;
+    }
+    figcaption {
+      padding: 14px 0;
+    }
+    figcaption b:before {
+      display: inline-block;
+      content: "";
+      margin-right: 9px;
+      width: 8px;
+      height: 8px;
+      background: currentColor;
+    }
+    figure + figure b {
+      color: var(--accent);
+    }
+    iframe {
+      width: 100%;
+      aspect-ratio: 16/9;
+      border: none;
+      display: block;
+      background: #e8e4e0;
+      pointer-events: none;
+    }
+    .bar {
+      padding: 18px 0;
+      border-bottom: 1px solid var(--line);
+      gap: 8px;
+    }
+    input {
+      flex: 1;
+      min-width: 100px;
+      accent-color: var(--accent);
+      cursor: ew-resize;
+    }
+    output {
+      min-width: 140px;
+      text-align: right;
+      font-size: 14px;
+    }
+    footer {
+      display: flex;
+      gap: 20px;
+      justify-content: space-between;
+      padding: 18px 0;
+      color: #6c665e;
+      font-size: 13px;
+      flex-wrap: wrap;
+    }
+    #status {
+      color: var(--accent);
+    }
+    @media (max-width: 800px) {
+      #panes {
+        grid-template-columns: 1fr;
+        gap: 8px;
+      }
+      nav {
+        margin: 12px 0;
+      }
+      button,
+      select {
+        padding: 7px 10px;
+      }
+      figcaption {
+        padding: 6px 0;
+      }
+      input {
+        order: 3;
+        flex-basis: 100%;
+      }
+      output {
+        margin-left: auto;
+        min-width: auto;
+      }
+      .links {
+        gap: 18px;
+      }
+      footer {
+        gap: 4px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <div>
+        <small>RHINE LAB　/　X-001</small>
+        <h1>档案盒光学实验</h1>
+      </div>
+      <div class="links">
+        <a href="/?scene=archive">原版交互 ↗</a
+        ><a href="/?film=1&scene=archive">实验版交互 ↗</a
+        ><a href="/?film=1">从启动开始 ↗</a>
+      </div>
+    </header>
+    <nav aria-label="镜头定位"></nav>
+    <section id="panes">
+      <figure>
+        <figcaption><b>A　原版</b><small>12cc5e4</small></figcaption>
+        <iframe title="原版网页" tabindex="-1"></iframe>
+      </figure>
+      <figure>
+        <figcaption><b>B　实验版</b><small>FILM → WEB</small></figcaption>
+        <iframe title="实验版网页" tabindex="-1"></iframe>
+      </figure>
+    </section>
+    <div class="bar">
+      <button id="play" disabled>播放</button>
+      <button id="prev" aria-label="上一帧">−1</button
+      ><button id="next" aria-label="下一帧">+1</button>
+      <select aria-label="播放速度">
+        <option value=".25">¼ ×</option>
+        <option value=".5">½ ×</option>
+        <option selected value="1">1 ×</option>
+      </select>
+      <input
+        aria-label="原片帧号"
+        type="range"
+        min="169"
+        max="999"
+        step="1"
+        value="789"
+      />
+      <output></output>
+    </div>
+    <footer>
+      <span>源帧 169–999　/　25 fps　　空格播放或暂停，方向键逐帧查看</span
+      ><span id="status">正在载入两套场景…</span>
+    </footer>
+  </main>
+  <script type="module">
+    const $ = (s) => document.querySelector(s);
+    const frames = [...document.querySelectorAll("iframe")];
+    const slider = $("input"),
+      play = $("#play");
+    const cuts = [
+      [169, "白场"],
+      [333, "身份验证"],
+      [521, "授权扫描"],
+      [698, "入场波浪"],
+      [740, "追光"],
+      [789, "定位"],
+      [827, "抽取"],
+      [900, "对角解密"],
+      [960, "转向"],
+      [980, "磨砂消退"],
+      [995, "双环"],
+    ];
+    let pos = Number(location.hash.slice(1)) || 789,
+      playing = false,
+      last = 0;
+    function show(n) {
+      pos = Math.min(999, Math.max(169, n));
+      const f = Math.floor(pos);
+      slider.value = f;
+      $("output").textContent =
+        (f / 25).toFixed(2) + " s　F " + String(f).padStart(4, "0");
+      cuts.forEach(([key], i) =>
+        $("nav").children[i].setAttribute(
+          "aria-pressed",
+          String(f >= key && f < (cuts[i + 1]?.[0] ?? 1000)),
+        ),
+      );
+      for (const frame of frames)
+        frame.contentWindow.postMessage(
+          { type: "rhine-review-frame", time: f / 25 - 5 },
+          location.origin,
+        );
+    }
+    function stop() {
+      playing = false;
+      play.textContent = "播放";
+      history.replaceState(null, "", "#" + Math.floor(pos));
+    }
+    function tick(now) {
+      if (!playing) return;
+      show(pos + (now - last) * 0.025 * Number($("select").value));
+      last = now;
+      if (pos >= 999) stop();
+      else requestAnimationFrame(tick);
+    }
+    play.onclick = () => {
+      if (playing) return stop();
+      if (pos >= 999) show(673);
+      last = performance.now();
+      playing = true;
+      play.textContent = "暂停";
+      requestAnimationFrame(tick);
+    };
+    function go(n) {
+      show(n);
+      stop();
+    }
+    slider.oninput = () => go(+slider.value);
+    $("#prev").onclick = () => go(Math.floor(pos) - 1);
+    $("#next").onclick = () => go(Math.floor(pos) + 1);
+    for (const [n, label] of cuts) {
+      const btn = document.createElement("button");
+      btn.textContent = label;
+      btn.onclick = () => go(n);
+      $("nav").append(btn);
+    }
+    window.onkeydown = (e) => {
+      if (
+        e.target.tagName === "SELECT" ||
+        (e.target === slider && e.key !== " ")
+      )
+        return;
+      if (e.key === " ") play.click();
+      else if (e.key === "ArrowRight") $("#next").click();
+      else if (e.key === "ArrowLeft") $("#prev").click();
+      else return;
+      e.preventDefault();
+    };
+    show(pos);
+    frames.forEach(
+      (iframe, i) =>
+        (iframe.src =
+          "/?review=1&freeze=1&time=" + (pos / 25 - 5) + "&film=" + i),
+    );
+    const ready = setInterval(() => {
+      if (
+        !frames.every(
+          (frame) =>
+            frame.contentWindow.rhine?.stats().ready &&
+            !frame.contentDocument.querySelector("#loading"),
+        )
+      )
+        return;
+      clearInterval(ready);
+      show(pos);
+      play.disabled = false;
+      $("#status").textContent = "两侧均由 WebGL 实时绘制";
+    }, 120);
+  </script>
+</html>

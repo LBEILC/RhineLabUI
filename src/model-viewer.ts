@@ -31,7 +31,7 @@ const PARTS = [
 type ModelSource = {
   model: THREE.Group;
   dispose: () => void;
-  setClarity?: (value: number) => void;
+  setClarity?: (value: number, spread: number) => void;
 };
 export class ModelViewer {
   private themeAmount = 0;
@@ -622,7 +622,6 @@ export class ModelViewer {
         Math.abs(this.clarity.velocity) < 0.001
       )
         this.clarity = { value: this.targetClarity, velocity: 0 };
-      this.source.setClarity?.(this.clarity.value);
       if (this.motion.viewerModelTransition)
         damp(this.spread, this.targetSpread, 5.5, dt);
       else this.spread = { value: this.targetSpread, velocity: 0 };
@@ -633,6 +632,7 @@ export class ModelViewer {
         this.spread = { value: this.targetSpread, velocity: 0 };
         this.setStatus(this.targetSpread ? "已拆解" : "已组装");
       }
+      this.source.setClarity?.(this.clarity.value, this.spread.value);
       for (const part of PARTS) {
         this.groups.get(part.id)!.position.z = part.depth * this.spread.value;
       }

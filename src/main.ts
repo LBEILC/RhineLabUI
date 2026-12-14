@@ -1,4 +1,5 @@
 import { createRollingClock } from "./rolling-clock";
+import { filmEnabled } from "./film-enabled";
 import { InspectionOverlay } from "./inspection-overlay";
 import { DocumentDecryption } from "./document-decryption";
 import "./document-decryption.css";
@@ -135,6 +136,10 @@ let modal: "search" | "saved" | "settings" | null = null,
   filter = "全部档案";
 let activeTab = "overview";
 const reviewParams = new URLSearchParams(location.search);
+if (filmEnabled) {
+  $("#stage").dataset.film = "true";
+  $(".archive-callout").insertAdjacentHTML("beforeend",'<i class="film-finders" aria-hidden="true"></i>');
+}
 let frozenTime =
   reviewParams.get("freeze") === "1"
     ? Number(reviewParams.get("time") ?? 0)
@@ -149,7 +154,7 @@ if (reviewParams.get("review") === "1") {
     )
       return;
     const t = Number(event.data.time);
-    if (!Number.isFinite(t) || t < 0 || t >= 35) return;
+    if (!Number.isFinite(t) || t < 0 || t >= (filmEnabled ? 36 : 35)) return;
     frozenTime = t;
     if (ready && mode !== "boot") setMode("boot");
   });
@@ -421,7 +426,7 @@ function fit() {
   stage.dataset.layout = kind;
   stage.dataset.touch = String(coarse);
   viewport.dataset.mobileBoot = String(
-    mode === "boot" && (coarse || viewport.clientWidth < 1100),
+    mode === "boot" && !reference && (coarse || viewport.clientWidth < 1100),
   );
   stage.style.setProperty("--stage-scale", String(scale));
   stage.style.setProperty("--opening-width", `${width}px`);
@@ -535,6 +540,7 @@ function setMode(next: Mode) {
   scene?.setMode(next === "boot" ? "hidden" : next);
   if (next !== "boot") {
     bootSequence.reset();
+    if (filmEnabled) $(".callout-rule").style.removeProperty("transform");
     $(".file-title").firstChild!.textContent = "FILE NUMBER: ";
     $("#stage").dataset.boot = "done";
   }
@@ -1230,10 +1236,10 @@ function bootFrame(t: number) {
   if (t >= 22) {
     step = "array";
   }
-  if (t >= 25.68) {
+  if (t >= (filmEnabled ? 25.6 : 25.68)) {
     step = "select";
   }
-  if (t >= 28.3) {
+  if (t >= (filmEnabled ? 28.36 : 28.3)) {
     step = "inspect";
   }
   if (step !== lastStep) {
@@ -1249,10 +1255,21 @@ function bootFrame(t: number) {
     String(ease((t - 21.9) / 0.13)),
   );
   $(".callout-rule").style.transform = `scaleX(${ease((t - 22.08) / 0.9)})`;
+  if (filmEnabled && t >= 21.9) {
+    const f = Math.floor((t+5)*25+1e-5);
+    const selecting = [674,676,678,679,681,683,684,686,688,691,691,693,694,696,698];
+    const selectedFrames = [765,765,766,767,768,768,769,769,770,771,771,772,773,773,774,775,775,776];
+    const dots = f >= 741 ? f-741 : f <= 725 ? f-703 : -1;
+    $(".file-title").firstChild!.textContent = f < 764 ?
+      "SELECTING FILES".slice(0, selecting.filter(k=>k<=f).length) + ".".repeat(Math.max(0,Math.min(3,1+Math.floor(dots/5)))) :
+      ("FILE NUMBER: "+records[selected].id).slice(0,selectedFrames.filter(k=>k<=f).length);
+    $(".film-finders").hidden = f < 677 || f > 826;
+    $(".callout-rule").style.transform = `scaleX(${(1-(1-Math.max(0,Math.min(1,(f-676)/42)))**3)*(1-ease((f-820)/13))})`;
+  }
   const reveal = ease((t - 22) / 0.4),
     lift = ease((t - 26) / 1.8),
     zoom = 0.55 * ease((t - 27.3) / 1.65) + 0.45 * ease((t - 29.0) / 5.0);
-  if (t >= 35) {
+  if (t >= (filmEnabled && frozenTime !== null ? 36 : 35)) {
     setMode("detail");
     return undefined;
   }
@@ -1331,7 +1348,7 @@ function frame(ms: number) {
       currentScene.decryptionFrame,
       (x, y) => currentScene.projectCard(x, y),
       Boolean(cinema),
-      motionActive("modelDecryption"),
+      motionActive("modelDecryption") && (!cinema || cinema.time >= 21.9),
     );
   if (Math.floor(time) !== lastTime) {
     lastTime = Math.floor(time);

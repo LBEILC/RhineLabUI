@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { glassRevealGLSL, frostedTransmissionGLSL, FROSTED_ROUGHNESS } from "./glass-reveal.ts";
 import { internalOpticsFragment } from "./internal-optics.ts";
-import { themeMaterial } from "./theme-material";
+import { applyFilmShader } from "./film-optics.ts";
+import { themeMaterial } from "./theme-material.ts";
 
 type Surface = THREE.MeshPhysicalMaterial;
 type Palette = { high: Surface; low?: Surface };
@@ -9,6 +10,10 @@ type Palette = { high: Surface; low?: Surface };
 // The array and selected file share geometry. Morph their surface properties
 // on one mesh so transparent shells never overlap during a quality change.
 export class CardAppearance {
+  private readonly filmCue?: THREE.IUniform<THREE.Vector4>;
+  constructor(filmCue?: THREE.IUniform<THREE.Vector4>) {
+    this.filmCue = filmCue;
+  }
   private palettes = new Map<string, Palette>();
   disposeSources() {
     for (const palette of this.palettes.values()) { palette.high.dispose(); palette.low?.dispose(); }
@@ -36,6 +41,7 @@ export class CardAppearance {
         mesh.renderOrder = mat.userData.opticalOrder;
       mesh.userData.appearance = amount;
       mesh.userData.glassClarity = clarity;
+      if (this.filmCue && name === "Frosted_Polymer") mesh.userData.filmAssembly = {value:1};
       mat.onBeforeCompile = (shader) => {
         if (mat.userData.opticalOrder)
           shader.fragmentShader = internalOpticsFragment(shader.fragmentShader);
@@ -82,15 +88,16 @@ export class CardAppearance {
             "#include <color_fragment>\nfloat coverage = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\nif (archiveQuality <= coverage) discard;",
           );
         }
+        if (this.filmCue) applyFilmShader(shader, name, this.filmCue, false, mesh.userData.filmAssembly, mat.userData.visitReels);
       };
       mat.customProgramCacheKey = () =>
-        `archive-surface-clarity-${name}-${Boolean(palette.low)}`;
+        `archive-surface-clarity-${Boolean(this.filmCue)}-${name}-${Boolean(palette.low)}`;
       mesh.userData.subduedIndex = { value: 0 };
       mesh.userData.themeAmount = themeMaterial(mat, name, false, mesh.userData.subduedIndex);
     }
   }
 
-  setClarity(group: THREE.Group, value: number) {
+  setClarity(group: THREE.Group, value: number, spread = 0) {
     const clarity = THREE.MathUtils.clamp(value, 0, 1);
     // Traversal still works after the viewer reparents meshes into part groups.
     group.traverse((child) => {
@@ -98,6 +105,8 @@ export class CardAppearance {
         return;
       child.userData.glassClarity.value = clarity;
       if (child.userData.surface !== "Frosted_Polymer") return;
+      if (child.userData.filmAssembly)
+        child.userData.filmAssembly.value = 1 - THREE.MathUtils.smoothstep(spread, 0, .35);
       const mat = child.material as Surface;
       const palette = this.palettes.get("Frosted_Polymer")!;
       const quality = child.userData.appearance.value as number;

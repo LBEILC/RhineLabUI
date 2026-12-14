@@ -1,5 +1,6 @@
 // Original footage is 25 fps. App time zero corresponds to video time 5 s.
 // Discrete editorial cuts use frame numbers; spatial motion uses continuous time.
+import { filmEnabled } from "./film-enabled.ts";
 import { brandTrack, companyTrack, scanTrack, track } from "./boot-tracks";
 import { scanOrbitTrack } from "./boot-orbit-tracks";
 import { bootLogoTrack } from "./boot-logo-tracks";
@@ -44,6 +45,14 @@ export function bootMotion(appTime: number) {
     if (f >= 449)
       auth += ".".repeat(Math.min(3, 1 + Math.floor((f - 449) / 4)));
     if (at(f, [479, 485, 486])) auth = "              SING...";
+  }
+  if (filmEnabled && f < 421) {
+    // Film titles.py measures the two O's at 333 and 334. Keep the existing
+    // authored glyph cells so that local webfonts and fallback art agree.
+    const identity = [281,283,286,286,287,288,289,290,292,293,294,295,299,299,320,320,322,324,325,327,331,331,333,334,336,338];
+    const request = [367,369,371,372,373,374,375,377,377,378,379,380,381,382,384,386];
+    auth = f <= 364 ? "ID CONFIRMED : JOYCE MOORE".slice(0,identity.filter(x=>x<=f).length)
+      : "REQUEST RECEIVED".slice(0,request.filter(x=>x<=f).length);
   }
   const frame = t * 25;
   const scan = scanTrack(frame);

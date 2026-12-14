@@ -1,3 +1,5 @@
+import { filmEnabled } from "./film-enabled.ts";
+
 // Measured against the local reference at 25 fps. Times here are ORIGINAL video
 // seconds, unlike the camera's historical (original minus five) time convention.
 export const DECRYPTION_START = 34.12;
@@ -74,9 +76,11 @@ const RETRACT: readonly Knot[] = [
 
 // Endpoints measured on the face at 37 seconds. Every moving endpoint is on
 // this ONE diagonal in model space; projection carries it with the camera.
-export const SCAN_FROM = [-1.6, 0.5] as const;
-export const SCAN_TO = [1.98, 3.24] as const;
-export const SCAN_CORNERS = [
+export const SCAN_FROM = filmEnabled ? [-1.775,.54] as const : [-1.6, 0.5] as const;
+export const SCAN_TO = filmEnabled ? [1.90,3.158] as const : [1.98, 3.24] as const;
+export const SCAN_CORNERS = filmEnabled ? [
+  [-2.19,3.27],[2.02,3.31],[-2.17,.42],[2.05,.40]
+] as const : [
   [-1.88, 3.2],
   [2.14, 3.36],
   [-1.77, 0.36],
@@ -100,7 +104,9 @@ export function decryptionFrame(time: number) {
     point: smooth((time - 38.58) / 0.2) * (1 - smooth((time - 39.08) / 0.22)),
     label: smooth((time - 34.32) / 0.36) * (1 - smooth((time - 37.68) / 0.24)),
     labelValue: smooth((time - 35.64) / 0.56),
-    clarity: sampleCurve(REVEAL, time),
+    // Remap the Film frost line to our 24% feather and physical cover.
+    clarity: filmEnabled ? sampleCurve([[971,0],[974,.136],[976,.375],
+      [980,.635],[983,.802],[988,1]],time*25) : sampleCurve(REVEAL, time),
     phase:
       time < 34.24
         ? "waiting"

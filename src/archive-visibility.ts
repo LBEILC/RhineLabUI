@@ -11,9 +11,9 @@ export class ArchiveVisibility {
   candidates = 0;
   private previous: number[] = [];
   private cachedCells: ArchiveCell[] = [];
-  update(source: THREE.PerspectiveCamera, far: number, trackX: number, trackZ: number, extra: boolean): ArchiveCell[] {
+  update(source: THREE.PerspectiveCamera, far: number, trackX: number, trackZ: number, extra: boolean, pitch = ROW_SPACING): ArchiveCell[] {
     const inputs = [...source.projectionMatrix.elements, ...source.matrixWorldInverse.elements,
-      source.near, source.far, far, trackX, trackZ, Number(extra)];
+      source.near, source.far, far, trackX, trackZ, Number(extra), pitch];
     if (inputs.every((value, i) => value === this.previous[i])) return this.cachedCells;
     this.previous = inputs;
     this.camera.copy(source, false);
@@ -41,11 +41,11 @@ export class ArchiveVisibility {
     if(slab.isEmpty()) { this.candidates=0; return this.cachedCells = []; }
     const minLane=Math.floor((slab.min.x-2.8+trackX)/COLUMN_SPACING+2)-1;
     const maxLane=Math.ceil((slab.max.x+2.8+trackX)/COLUMN_SPACING+2)+1;
-    const minRow=Math.floor((slab.min.z-.6-trackZ)/ROW_SPACING+15.5)-2;
-    const maxRow=Math.ceil((slab.max.z+.6-trackZ)/ROW_SPACING+15.5)+2;
+    const minRow=Math.floor((slab.min.z-.6-trackZ)/pitch+15.5)-2;
+    const maxRow=Math.ceil((slab.max.z+.6-trackZ)/pitch+15.5)+2;
     const cells: ArchiveCell[]=[];
     for(let lane=minLane;lane<=maxLane;lane++)for(let row=minRow;row<=maxRow;row++) {
-      const x=(lane-2)*COLUMN_SPACING-trackX, z=(row-15.5)*ROW_SPACING+trackZ;
+      const x=(lane-2)*COLUMN_SPACING-trackX, z=(row-15.5)*pitch+trackZ;
       this.box.min.set(x-2.8,bottom,z-1.2);
       this.box.max.set(x+2.8,top,z+1.2);
       if(this.frustum.intersectsBox(this.box))cells.push({lane,row});

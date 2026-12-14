@@ -2229,3 +2229,61 @@ button {
 [data-mode="detail"] .boot {
   visibility: hidden;
 }
+
+/* Source-frame annotation layout, confined to the opt-in opening. */
+[data-film="true"][data-mode="boot"] .file-title span { display: none; }
+[data-film="true"][data-mode="boot"] .file-title {
+  position: absolute;
+  top: 37px;
+  left: 3px;
+  font: 28px/32px "Rhine Novecento Bold", MiSans, sans-serif;
+  letter-spacing: 1.55px;
+  white-space: pre;
+}
+[data-film="true"][data-boot="array"] .file-title { left: 38px; letter-spacing: .25px; }
+[data-film="true"][data-mode="boot"] .callout-rule {
+  position: absolute;
+  inset: 129px 0 auto -28px;
+  margin: 0;
+  height: 2px;
+  transition: none;
+}
+[data-film="true"][data-mode="boot"] .callout-rule i { display:none; }
+[data-film="true"] #inspection-text {
+  font: 24px/26px "Rhine Novecento DemiBold", MiSans, sans-serif;
+  white-space: nowrap;
+}
+[data-film="true"] #inspection-text strong {
+  display: inline-block;
+  margin: 0 0 0 12px;
+  font: 24px/26px "Rhine Novecento Bold", MiSans, sans-serif;
+}
+[data-film="true"] #inspection-lines { stroke-width: 3.3; }
+[data-dark-surface="true"] [data-film="true"] #inspection-marks { fill: #ffe5b1; }
+[data-dark-surface="true"] [data-film="true"] #inspection-lines { stroke: #ffe5b1; }
+.film-finders { display: none; }
+[data-mode="boot"]:is([data-boot="select"], [data-boot="array"]) .film-finders:not([hidden]) {
+  display: block;
+  position: absolute;
+  left: -28px;
+  top: 1px;
+  width: 10px;
+  height: 10px;
+  background: currentColor;
+  box-shadow: 0 94px, 360px 0, 360px 94px, -502px 0, -502px 94px, -862px 0, -862px 94px;
+}
+[data-film="true"][data-layout="opening"] #inspection-text {
+  left: 62.5%;
+  top: calc(50% - 41px);
+}
+[data-film="true"][data-layout="opening"] .archive-callout { top: calc(50% - 69px); }
+[data-film="true"][data-layout="opening"][data-opening-portrait="true"] #inspection-text {
+  left: 50%;
+  top: calc(50% + 400px);
+  transform: translateX(-50%) scale(1.5);
+}
+[data-film="true"][data-mode="boot"][data-boot="inspect"] .scene-atmosphere {
+  background:
+    linear-gradient(180deg,rgba(var(--theme-paper-rgb),.64),transparent 31%),
+    radial-gradient(ellipse at 48% 56%, transparent 40%, rgba(var(--theme-paper-rgb), .65) 84%);
+}

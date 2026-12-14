@@ -1,10 +1,11 @@
+import { filmEnabled } from "./film-enabled.ts";
 import { bootMotion } from "./boot-motion";
 
 // Use the actual 25 fps text reveal, including the first character of each field.
 // Glitch restoration at frames 479/485/486 is not new typing.
 export const TYPING_FRAMES: readonly number[] = [
   [170, 187],
-  [282, 295],
+  [filmEnabled ? 281 : 282, filmEnabled ? 299 : 295],
   [320, 339],
   [367, 389],
   [423, 440],
