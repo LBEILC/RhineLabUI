@@ -4,6 +4,7 @@ Run from the web worktree, with Visit-Full.blend already loaded and autoexec off
 No asset creation, texture baking, scene edits or saves. Keep the output local.
 """
 import bpy
+import runpy
 from pathlib import Path
 from struct import pack
 from mathutils import Matrix
@@ -85,3 +86,6 @@ mesh_group([("Leader / capstan", 1), ("Leader / return", 2),
                 for k, part in enumerate(("Clamp / receptor", "Clamp / flange", "Clamp / glass", "Clamp / cut"), 7)])
 output.write_bytes(data)
 print(output, len(data))
+
+lighting = runpy.run_path(str(Path(__file__).with_name("visit_lighting.py")))
+lighting["extract"](scene, tray, nodes, values, ramps, output, data)

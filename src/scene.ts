@@ -176,6 +176,7 @@ export class ArchiveScene {
   private composer: EffectComposer;
   private ao: SharedDepthAO;
   private bokeh: BokehPass;
+  private output = new OutputPass();
   private instances: THREE.InstancedMesh[] = [];
   private matrixUpdates?: InstanceUpdates;
   private themeUpdates?: InstanceUpdates;
@@ -349,7 +350,7 @@ export class ArchiveScene {
     this.composer.addPass(this.bokeh);
     this.smaa.enabled = false;
     this.composer.addPass(this.smaa);
-    this.composer.addPass(new OutputPass());
+    this.composer.addPass(this.output);
     this.bindPointer();
   }
   async load(assetUrl = publicAsset("assets/archive-cassette.glb")) {
@@ -364,7 +365,10 @@ export class ArchiveScene {
     this.appearance.rotors = visit?.rotors;
     const stage = this.container.closest<HTMLElement>("#stage");
     if (stage) stage.dataset.visitStock = String(Boolean(visit?.stock));
+    if (stage) stage.dataset.visitLighting = String(Boolean(visit?.lighting));
     if(visit) visit.installFocus(this.bokeh.materialBokeh);
+    visit?.lighting?.finish.install(this.output);
+    if (visit?.lighting) this.scene.add(visit.lighting.finish.wall);
     gltf.scene.updateMatrixWorld(true);
     const meshes: THREE.Mesh[] = [];
     gltf.scene.traverse((o) => {
@@ -523,6 +527,7 @@ export class ArchiveScene {
       this.scene.add(inst);
     }
     if(visit){
+      visit.lighting?.attach(visit.tray, count);
       visit.tray.setAttribute("archiveTheme",this.themeAttribute!);
       const bank=new THREE.InstancedMesh(visit.tray,visit.material,count);
       bank.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -883,6 +888,7 @@ export class ArchiveScene {
     this.themeAttribute = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1).setUsage(THREE.DynamicDrawUsage);
     if (previousTheme) this.themeAttribute.array.set(previousTheme.array);
     for (const inst of this.instances) inst.geometry.setAttribute("archiveTheme", this.themeAttribute);
+    this.visit?.lighting?.attach(this.visit.tray, capacity);
     this.matrixUpdates = new InstanceUpdates(matrix);
     this.themeUpdates = new InstanceUpdates(this.themeAttribute);
     this.instanceCapacity = capacity;
@@ -1304,6 +1310,7 @@ export class ArchiveScene {
     const sourceFrame = (shot + 5) * 25;
     this.visit?.update(cinematic ? sourceFrame : null, this.detail,this.themeAmount);
     const lens = this.filmCue && cinematic ? filmLens(sourceFrame) : null;
+    const rack = lens ? this.visit?.lighting : undefined;
     if (this.filmCue) {
       const strength = ease((sourceFrame - 715) / 3) * (1 - ease((sourceFrame - 821) / 19));
       this.filmCue.value.set(lens ? filmLamp(sourceFrame) : 0, lens ? strength : 0,
@@ -1424,6 +1431,7 @@ export class ArchiveScene {
       if (lens && this.visit && Number.isInteger(row) && (lane !== selectedLane || row !== selectedRow)) {
         const n = row - selectedRow;
         const l = THREE.MathUtils.clamp(lane - selectedLane, -2, 2);
+        if (rack) return this.visit.height(l, n);
         return this.visit.height(l, THREE.MathUtils.clamp(n, -17, 14)) -
           .102 * Math.min(6, Math.max(0, n - 14, -17 - n));
       }
@@ -1614,7 +1622,12 @@ export class ArchiveScene {
     );
     const responsiveOpening = Boolean(cinematic) && this.container.closest<HTMLElement>("[data-layout]")?.dataset.layout === "opening";
     const openingAspect = responsiveOpening ? this.container.clientWidth / this.container.clientHeight / (16 / 9) : 1;
-    const openingSpan = (value: number) => value / Math.min(1, openingAspect);
+    // Keep the finite film rack inside the vertical gate on narrow screens.
+    // Widen only once the looping background is available for the lift.
+    const minGate = rack ? 1 - .31 * ease((sourceFrame - 746) / 32)
+      - .2 * ease((sourceFrame - 810) / 34) : 0;
+    const gateScale = Math.min(1, Math.max(minGate, openingAspect));
+    const openingSpan = (value: number) => value / gateScale;
     const distance = lens?.distance ?? THREE.MathUtils.lerp(
       THREE.MathUtils.lerp(28 + 7 * orbit, 140, settle),
       72,
@@ -1641,7 +1654,8 @@ export class ArchiveScene {
       cameraAim.copy(chosen);
       cameraAim.y += 1.85 + (this.model.position.y - chosen.y) * ease((sourceFrame - 732) / 11);
       cameraAim.z += .206;
-      cameraAim.addScaledVector(right, (960 - x) / pixelScale);
+      const horizontal = rack ? Math.min(1, openingAspect) : 1;
+      cameraAim.addScaledVector(right, (960 - x) * horizontal / pixelScale);
       const register = this.visit?.stock
         ? -31 * ease((sourceFrame-763)/22) * (1-ease((sourceFrame-816)/25))
         : 9 * ease((sourceFrame-965)/20);
@@ -1770,6 +1784,20 @@ export class ArchiveScene {
       ),
       cameraBlend,
     );
+    const gateZ = chosen.z + .206;
+    if (this.visit?.lighting) {
+      const { standard, wall } = this.visit.lighting.finish;
+      // The opening consists solely of Standard emission surfaces. Present them
+      // directly and resume ACES when the interactive physical materials enter.
+      standard.value = !!rack && sourceFrame < 756 && this.themeAmount === 0 && !this.superPerformance;
+      if (standard.value) (this.scene.background as THREE.Color).setHex(0xeae5e2);
+      wall.visible = standard.value && sourceFrame >= 673 && sourceFrame < 738;
+      wall.position.set(0, -4.6, gateZ);
+    }
+    if (rack?.blend) {
+      this.camera.fov = rack.camera(this.camera.position, this.cameraAim, this.camera.fov, gateScale, gateZ);
+      this.camera.lookAt(this.cameraAim);
+    }
     const fog = this.scene.fog as THREE.Fog;
     // The camera position is damped after its target distance changes. Anchor
     // fog to the rendered camera, or entry puts the array behind the far plane
@@ -1792,7 +1820,16 @@ export class ArchiveScene {
     const fixed = (Boolean(cinematic) || !this.looping) && !responsiveOpening;
     const pitch = lens && this.visit ? this.visit.pitch.value : ROW_SPACING;
     const trackZ = entryZ + this.rail.value + (selectedRow-15.5)*(ROW_SPACING-pitch);
-    this.cells = fixed ? Array.from({ length: 160 }, (_, i) => {
+    const useRack = rack && (fixed || sourceFrame < 756);
+    if (useRack) {
+      this.cells = [];
+      const over = Math.ceil(Math.max(0, openingAspect - 1) * 20);
+      for (let l = -2; l <= 2; l++) {
+        const first = (l > 0 ? -39 : -19) - over;
+        for (let n = first; n <= 20 + over; n++)
+          this.cells.push({ lane: selectedLane + l, row: selectedRow + n });
+      }
+    } else this.cells = fixed ? Array.from({ length: 160 }, (_, i) => {
       const cell = poolCell(i);
       // Keep 32 slots per lane around the moving focus. The daylight
       // mesh has a narrower pitch than the standard cassette.
@@ -1815,28 +1852,33 @@ export class ArchiveScene {
       const { row, lane } = cell;
       if (hidden.has(cellKey(cell))) continue;
       const x = (lane - 2) * COLUMN_SPACING - trackX;
-      const y = -4.6 + field(row, lane) + hoverLift(cell) - this.presentationDrop(cell);
+      const height = rack && !this.model.visible && sameCell(cell, this.selectedCell)
+        ? this.visit!.height(0, 0) : field(row, lane);
+      const y = -4.6 + height + hoverLift(cell) - this.presentationDrop(cell);
       const z = (row - 15.5) * pitch + trackZ;
-      if (!fixed && !this.visibility.intersects(x, y, z)) continue;
+      if (!fixed && !useRack && !this.visibility.intersects(x, y, z)) continue;
 
       const slope = lens && this.visit ? 0 : field(row + .5, lane) - field(row - .5, lane);
       this.dummy.position.set(x, y, z);
       this.dummy.rotation.set(slope * .024 * (1 - detail), 0, 0);
       this.dummy.scale.set(1,1,lens && this.visit ? .76 : 1);
+      if (rack?.blend && !rack.pose(this.dummy, lane - selectedLane, row - selectedRow, gateZ)) continue;
       this.dummy.updateMatrix();
       if (play.enabled) this.relayPoints.set(cellKey(cell), { cell: { ...cell }, point: new THREE.Vector3(0, 3.5, 0).applyMatrix4(this.dummy.matrix) });
       this.shadowCoverage?.add(this.dummy.matrix);
-      if (!this.drawCoverage.contains(x, y, z)) continue;
+      if (!this.drawCoverage.contains(this.dummy.position.x, y, this.dummy.position.z)) continue;
       const i = this.drawnCells.length;
       this.ensureInstanceCapacity(i + 1);
       this.drawnCells.push(cell);
+      this.visit?.lighting?.index(i, lane - selectedLane, row - selectedRow);
       this.themeUpdates?.scalar(i, this.theme.sample(cell, time));
       this.matrixUpdates!.set(i * 16, this.dummy.matrix.elements);
     }
     const countChanged = this.instances[0].count !== this.drawnCells.length;
     const visibleMatricesChanged = this.matrixUpdates!.commit();
     const shadowMatricesChanged = this.shadowCoverage?.commit() ?? false;
-    const matricesChanged = visibleMatricesChanged || shadowMatricesChanged;
+    const indicesChanged = this.visit?.lighting?.commit() ?? false;
+    const matricesChanged = visibleMatricesChanged || shadowMatricesChanged || indicesChanged;
     for (const inst of this.instances) {
       inst.count = this.drawnCells.length;
     }
@@ -1884,6 +1926,11 @@ export class ArchiveScene {
       (THREE.MathUtils.lerp(0.0003, 0.0008, detail) *
         this.quality.depthOfField) /
       100;
+    if (rack?.blend) {
+      bokehUniforms.focus.value = THREE.MathUtils.lerp(-focalPoint.z, rack.focus, rack.blend);
+      bokehUniforms.aperture.value = THREE.MathUtils.lerp(bokehUniforms.aperture.value,
+        rack.aperture * this.quality.depthOfField / 100, rack.blend);
+    }
     this.renderer.info.reset();
     // Keep all simulation and picking current. Reuse the composited canvas only
     // when its actual inputs are identical, including late textures and materials.
@@ -1935,7 +1982,12 @@ export class ArchiveScene {
     });
     this.renderer.shadowMap.needsUpdate = shadow.end() || this.light.shadow.needsUpdate;
     if (this.superPerformance) this.renderer.render(this.scene, this.camera);
-    else this.composer.render();
+    else if (rack && !this.model.visible && this.ao.enabled) {
+      // Contact is already included in the emission graph. Bokeh uses its own
+      // depth pass when AO is disabled. Restore the user's setting immediately.
+      this.ao.enabled = false;
+      try { this.composer.render(); } finally { this.ao.enabled = true; }
+    } else this.composer.render();
   }
   projectCard(x: number, y: number) {
     this.model.updateMatrixWorld(true);
@@ -1959,6 +2011,7 @@ export class ArchiveScene {
     };
     return {
       visit: this.visit?.tray.attributes.position.count,
+      lighting: !!this.visit?.lighting,
       stock: !!this.visit?.stock,
       rotors: this.visit?.rotors?.counts,
       surfaces: this.model.children.map(m => m.userData.surface ?? "Label"),

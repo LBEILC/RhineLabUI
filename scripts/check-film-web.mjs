@@ -169,6 +169,37 @@ if (local) {
     "Visit mesh indices, data lengths and optical cavity bounds passed.",
   );
 }
+const lighting = await readFile(new URL("../.tools/visit-lighting.bin", import.meta.url))
+  .catch(e => { if (e.code !== "ENOENT") throw e; });
+const { rackId, trayCount, sampleCount, VisitLighting } = await import("../src/visit-lighting.ts");
+let id = 0;
+for (let l = -2; l <= 2; l++) {
+  for (let n = l > 0 ? -39 : -19; n <= 20; n++) assert.equal(rackId(l, n), id++);
+  assert.equal(rackId(l, 100), id - 1);
+}
+assert.equal(id, trayCount);
+if (lighting) {
+  assert.equal(lighting.toString("ascii", 0, 4), "RLF2");
+  const offset = 4 + sampleCount * trayCount * 6;
+  const mesh = local.subarray(4 + 160 * 177 * 6);
+  assert.deepEqual(lighting.subarray(offset, offset + mesh.length), mesh);
+  const rack = new VisitLighting(Uint8Array.from(lighting).buffer, offset + mesh.length);
+  assert.equal(rack.program.match(/if\(part==\d+\)return/g).length, 16);
+  assert.equal(rack.program.match(/=ramp\(/g).length, 22);
+  const card = new THREE.Object3D();
+  rack.update(711);
+  assert.ok(rack.pose(card, 2, -39, 0));
+  assert.ok(card.position.z < -15);
+  const camera = new THREE.Vector3();
+  const fov = rack.camera(camera, new THREE.Vector3(), 6, 1, 0);
+  assert.ok(camera.x < -35 && fov > 7 && fov < 10);
+  rack.update(756);
+  assert.equal(rack.blend, 0);
+  rack.update(null);
+  assert.equal(rack.blend, 0);
+  rack.finish.dispose();
+  console.log("Visit graph, outer rails, optics and handoff passed.");
+}
 const rotors = await readFile(
   new URL("../.tools/visit-rotors.bin", import.meta.url),
 ).catch((e) => {

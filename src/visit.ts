@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { sampleCurve } from "./decryption";
 import { VisitStock } from "./visit-stock";
 import { VisitRotors } from "./visit-rotors";
+import { VisitLighting, rackId, rackVertex, trayCount, sampleCount } from "./visit-lighting";
 
 const plates = import.meta.glob<string>("../.tools/visit-stock.json", {
   query: "?url", import: "default", eager: true,
@@ -15,11 +16,12 @@ const files = import.meta.glob<string>("../.tools/visit-*.bin", {
   eager: true,
 });
 export async function loadVisit(filtering: number) {
-  const url = files["../.tools/visit-daylight.bin"];
-  if (!url) return;
   const plate = plates["../.tools/visit-stock.json"];
   const full = plate && files["../.tools/visit-rotors.bin"] &&
     new URLSearchParams(location.search).get("stock") !== "0";
+  const useGraph = full && new URLSearchParams(location.search).get("lighting") !== "0";
+  const url = (useGraph && files["../.tools/visit-lighting.bin"]) || files["../.tools/visit-daylight.bin"];
+  if (!url) return;
   const [res, stock, rotors] = await Promise.all([
     fetch(url),
     full ? fetch(plate).then(r => r.json()) : undefined,
@@ -29,12 +31,14 @@ export async function loadVisit(filtering: number) {
   const visit = new Visit(await res.arrayBuffer());
   if (stock && rotors) {
     visit.stock = new VisitStock(stock, filtering);
+    if (visit.lighting) visit.lighting.insert = visit.stock.insert();
     visit.rotors = new VisitRotors(rotors);
   }
   return visit;
 }
 
 export class Visit {
+  readonly lighting?: VisitLighting;
   stock?: VisitStock;
   rotors?: VisitRotors;
   readonly tray: THREE.BufferGeometry;
@@ -53,7 +57,9 @@ export class Visit {
   private readonly light: THREE.DataTexture;
   private readonly ramps: THREE.DataTexture;
   constructor(buffer: ArrayBuffer) {
-    if (new DataView(buffer).getUint32(0) !== 0x524c4631)
+    const format = new DataView(buffer).getUint32(0);
+    const count = format === 0x524c4632 ? trayCount : 160;
+    if (format !== 0x524c4631 && format !== 0x524c4632)
       throw Error("Invalid Visit data");
     let offset = 4;
     function lut(w: number, h: number) {
@@ -67,9 +73,10 @@ export class Visit {
       tex.needsUpdate = true;
       return tex;
     }
-    this.light = lut(177, 160);
-    this.heights = new Int16Array(buffer, offset, 177 * 160);
-    offset += 177 * 160 * 2;
+    const width = format === 0x524c4632 ? sampleCount : 177;
+    this.light = lut(width, count);
+    this.heights = new Int16Array(buffer, offset, width * count);
+    offset += width * count * 2;
     this.ramps = lut(256, 22);
     this.samples = new Float32Array(buffer, offset, 352 * 13);
     offset += 352 * 13 * 4;
@@ -100,9 +107,15 @@ export class Visit {
     }
     this.tray = unpack();
     this.reels = unpack();
-    if (offset !== buffer.byteLength) throw Error("Unexpected Visit geometry");
+    if (format === 0x524c4632) this.lighting = new VisitLighting(buffer, offset);
+    else if (offset !== buffer.byteLength) throw Error("Unexpected Visit geometry");
     this.material.name = "Visit / laminate";
     this.material.onBeforeCompile = (shader) => {
+      if (this.lighting) {
+        shader.uniforms.visitStandard = this.lighting.finish.standard;
+        shader.uniforms.visitInsert = { value: this.lighting.insert };
+        shader.uniforms.visitInk = { value: this.lighting.finish.ink };
+      }
       Object.assign(shader.uniforms, {
         visitLight: { value: this.light },
         visitRamps: { value: this.ramps },
@@ -115,7 +128,7 @@ export class Visit {
         vertex +
         shader.vertexShader.replace(
           "#include <project_vertex>",
-          `
+          this.lighting ? "#include <project_vertex>\n" + rackVertex : `
       #include <project_vertex>
       visitCoord=vec3(position.x/5.+.5,(.1792-position.z)/.3142,1.-position.y/3.7023);
       visitScreen = gl_Position;
@@ -128,9 +141,10 @@ export class Visit {
       visitExposure=texture2D(visitLight,vec2((.5+(visitTime-673.)*.5)/177.,(row+.5)/160.));
       `,
         );
+      if (this.lighting) shader.vertexShader = "attribute float visitId;\nuniform float visitOpening;\n" + shader.vertexShader;
       shader.fragmentShader =
         (this.stock ? "#define VISIT_STOCK\n" : "") +
-        fragment +
+        header + (this.lighting?.program ?? legacy) +
         shader.fragmentShader.replace(
           "#include <opaque_fragment>",
           "outgoingLight=laminate();\n#include <opaque_fragment>",
@@ -139,8 +153,9 @@ export class Visit {
   }
   installFocus(mat: THREE.ShaderMaterial) {
     mat.uniforms.visitLens = this.softness;
+    mat.uniforms.visitTrail = { value: this.lighting?.finish.trail ?? new THREE.Vector2() };
     mat.fragmentShader =
-      "uniform vec4 visitLens;\n" +
+      "uniform vec4 visitLens;\nuniform vec2 visitTrail;\n" +
       mat.fragmentShader
         .replace(
           "vec2 dofblur9",
@@ -150,6 +165,7 @@ export class Visit {
       float margin=dot(edge*edge,edge*edge);
       float diffusion=visitLens.x+visitLens.y*min(1.,margin+.45*smoothstep(.55,1.,1.-vUv.y));
       dofblur=vec2(min(maxblur,max(abs(dofblur.x)*visitLens.z,diffusion/768.)));
+      ${this.lighting ? "dofblur=sqrt(dofblur*dofblur+visitTrail*visitTrail);" : ""}
       vec2 dofblur9`,
         )
         .replace(
@@ -160,8 +176,9 @@ export class Visit {
         );
   }
   height(lane: number, row: number) {
-    const i = ((lane + 2) * 32 + row + 17) * 177;
-    const t = (this.frame.value - 673) * 0.5;
+    const i = this.lighting ? rackId(lane, row) * sampleCount : ((lane + 2) * 32 + row + 17) * 177;
+    const f = this.frame.value;
+    const t = this.lighting ? f - 673 - .5 * Math.max(0, f - 771) : (f - 673) * .5;
     return (
       THREE.MathUtils.lerp(
         this.heights[i + Math.floor(t)],
@@ -172,6 +189,7 @@ export class Visit {
   }
   update(source: number | null, detail: number, dark: number) {
     this.stock?.update(source);
+    this.lighting?.update(source);
     const f = THREE.MathUtils.clamp(source ?? 789, 673, 1024);
     this.frame.value = f;
     this.pitch.value =
@@ -239,8 +257,13 @@ export class Visit {
         this.softness.value.z *= 1 - .93 * sharp;
       }
     }
+    this.lighting?.finish.update(source, dark, this.softness.value);
+    if (this.lighting?.blend) this.softness.value.z = THREE.MathUtils.lerp(
+      this.softness.value.z, 1, this.lighting.blend);
   }
   dispose() {
+    this.lighting?.finish.dispose();
+    this.lighting?.insert?.dispose();
     this.stock?.mould.dispose();
     this.rotors?.ramps.dispose();
     this.light.dispose();
@@ -269,7 +292,7 @@ attribute float archiveTheme;
 
 // Reimplement Archive • daylight through the trays. All 17 material slots
 // share a draw call. Convert the Standard look back to pre-ACES scene values.
-const fragment =
+const header =
   varyings +
   `
 uniform sampler2D visitRamps;
@@ -284,6 +307,8 @@ vec3 unmap(vec3 c){
   vec3 a=1.-.983729*c,b=.0245786-.432951*c;
   return (.6/1.05)*(-b+sqrt(b*b+4.*a*(.238081*c+.000090537)))/(2.*a);
 }
+`;
+const legacy = `
 vec3 laminate(){
   float u=visitCoord.x,v=visitCoord.y,z=visitCoord.z;
   vec2 p=.5+.5*visitScreen.xy/visitScreen.w;

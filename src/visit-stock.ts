@@ -95,6 +95,29 @@ export class VisitStock {
     return this.nodes[25] + 2.4 * (this.nodes[26] - 1);
   }
 
+  // The glancing shot shows just two lines through the inter-tray gap.
+  // Reuse the die paths, fitted to the dimensions in Film's shelf_print().
+  insert() {
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 256;
+    const c = canvas.getContext("2d")!;
+    c.scale(512 / .58, 256 / .29);
+    for (const layer of this.data.label) {
+      const number = layer[1] === "NO.001";
+      if (!number && layer[1] !== "RHINE LAB, LLC.") continue;
+      c.save();
+      c.translate(.01, number ? .193 : .008);
+      c.scale(number ? .37 / 117.1 : .555 / 174.59, number ? .089 / 28.49 : .061 / 18.42);
+      c.translate(number ? -331.33 : -329.4, number ? -298.79 : -244.83);
+      paint(c, layer, "#fff");
+      c.restore();
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.anisotropy = this.mould.anisotropy;
+    return tex;
+  }
+
   draw(c: CanvasRenderingContext2D, index: number) {
     c.save();
     c.clearRect(0, 0, c.canvas.width, c.canvas.height);

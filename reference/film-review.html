@@ -185,10 +185,11 @@
         <h1>档案盒光学实验</h1>
       </div>
       <div class="links">
-        <a href="?rotors=1#995">双环新旧对照 ↗</a>
+        <a href="?lighting=1#711">材质新旧对照 ↗</a>
         <a href="/?scene=archive">原版交互 ↗</a
         ><a href="/?film=1&scene=archive">实验版交互 ↗</a
         ><a href="/?film=1">从启动开始 ↗</a>
+        <a href="?rotors=1#995">双环新旧对照 ↗</a>
       </div>
     </header>
     <nav aria-label="镜头定位"></nav>
@@ -230,7 +231,20 @@
     const $ = (s) => document.querySelector(s);
     const frames = [...document.querySelectorAll("iframe")];
     const rotors = new URLSearchParams(location.search).get("rotors") === "1";
-    if (rotors) {
+    const lighting = new URLSearchParams(location.search).get("lighting") === "1";
+    if (lighting) {
+      $("h1").textContent = "阵列材质与光照";
+      const captions = document.querySelectorAll("figcaption");
+      captions[0].innerHTML = "<b>A　上一版</b><small>8fbfc20</small>";
+      captions[1].innerHTML = "<b>B　工程节点</b><small>VISIT / X-001</small>";
+      frames[0].title = "上一版阵列";
+      frames[1].title = "工程材质和相机";
+      const links = $(".links").children;
+      links[0].textContent = "基线对照 ↗";
+      links[0].href = "film-review.html#711";
+      links[1].textContent = "上一版交互 ↗";
+      links[1].href = "/?film=1&lighting=0&scene=archive";
+    } else if (rotors) {
       $("h1").textContent = "双环与盖板";
       const captions = document.querySelectorAll("figcaption");
       captions[0].innerHTML = "<b>A　上一版</b><small>7c6ed50</small>";
@@ -243,7 +257,7 @@
       links[1].textContent = "上一版详情 ↗";
       links[1].href = "/?film=1&stock=0&scene=detail";
       links[2].textContent = "工程版详情 ↗";
-      links[2].href = "/?film=1&scene=detail";
+      links[2].href = "/?film=1&lighting=0&scene=detail";
     }
     const slider = $("input"),
       play = $("#play");
@@ -252,6 +266,7 @@
       [333, "身份验证"],
       [521, "授权扫描"],
       [698, "入场波浪"],
+      [711, "左侧边界"],
       [740, "追光"],
       [789, "定位"],
       [827, "抽取"],
@@ -331,7 +346,7 @@
       (iframe, i) =>
         (iframe.src =
           "/?review=1&freeze=1&time=" + (pos / 25 - 5) +
-          (rotors ? "&film=1&stock=" : "&film=") + i),
+          (lighting ? "&film=1&lighting=" : rotors ? "&film=1&lighting=0&stock=" : "&film=") + i),
     );
     const ready = setInterval(() => {
       if (
@@ -345,7 +360,8 @@
       clearInterval(ready);
       show(pos);
       play.disabled = false;
-      $("#status").textContent = rotors && !frames[1].contentWindow.rhine.stats().rotors
+      const result = frames[1].contentWindow.rhine.stats();
+      $("#status").textContent = (lighting && !result.lighting) || (rotors && !result.rotors)
         ? "缺少本机工程数据，右侧已回退"
         : "两侧均由 WebGL 实时绘制";
     }, 120);

@@ -2285,6 +2285,10 @@ button {
   top: calc(50% + 400px);
   transform: translateX(-50%) scale(1.5);
 }
+/* The rack shader already computes the four gate falloffs in Window space. */
+[data-visit-lighting="true"][data-mode="boot"]:is([data-boot="array"], [data-boot="select"]) .scene-atmosphere {
+  visibility: hidden;
+}
 [data-film="true"][data-mode="boot"][data-boot="inspect"] .scene-atmosphere {
   background:
     linear-gradient(180deg,rgba(var(--theme-paper-rgb),.64),transparent 31%),
