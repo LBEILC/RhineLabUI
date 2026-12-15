@@ -30,6 +30,7 @@ const PARTS = [
 
 type ModelSource = {
   model: THREE.Group;
+  setView?: (eyeZ: number) => void;
   dispose: () => void;
   setClarity?: (value: number, spread: number) => void;
 };
@@ -663,6 +664,7 @@ export class ModelViewer {
     const objectDistance = this.camera.position.length();
     fog.near = Math.max(0, objectDistance - 1);
     fog.far = objectDistance + 12;
+    this.source?.setView?.(this.camera.position.z);
     if (this.quality.antialias === "smaa") this.pipeline.composer.render();
     else this.renderer.render(this.scene, this.camera);
     this.root.dataset.stats = JSON.stringify({

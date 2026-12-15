@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { Visit } from "./visit";
 
 type Graph = { frames: number[]; tracks: number[][]; code: string[]; ramps: string };
 export type HeroData = { shell: Graph; rotors: Graph };
@@ -13,8 +14,10 @@ export class VisitHero {
   private readonly curves: THREE.DataTexture;
   private readonly ramps: THREE.DataTexture;
   private readonly opening = { value: 0 };
+  private readonly rack?: Pick<Visit, "blendRack">;
 
-  constructor(data: HeroData) {
+  constructor(data: HeroData, rack?: Pick<Visit, "blendRack">) {
+    this.rack = rack;
     this.shell = data.shell;
     this.inner = data.rotors;
     if (this.shell.code.length !== 11 || this.inner.code.length !== 55)
@@ -102,9 +105,12 @@ export class VisitHero {
       vec3 jacket=mix(sideLight(g).rgb,ridgeLight().rgb,step(.998,g.z));
       vec3 lit;
       ${program}
-      outgoingLight=mix(outgoingLight,lit,archiveQuality*${lid ? "1." : "(1.-rhineTheme)"});
+      // The timed opening still hands off under the original lift flare.
+      float exposure=mix(1.,archiveQuality,opening);
+      outgoingLight=mix(outgoingLight,lit,exposure*${lid ? "1." : "(1.-rhineTheme)"});
     }
     #include <opaque_fragment>`);
+    this.rack?.blendRack(shader, name);
   }
 
   rotor(shader: Shader) {
@@ -168,33 +174,55 @@ const front = `
   float tab=step(55.5,q.x)*step(q.x,135.7)*step(q.y,57.5);
   float embossed=step(27.,q.x)*step(q.x,101.)*step(386.,q.y)*step(q.y,972.)*step(.1,die.a);
   float vane=step(1050.,q.x)*step(898.,q.y)*step(q.x,1377.)*step(q.y,963.);
-  vec3 below=pressing().rgb;
+  vec3 resin=pressing().rgb;
+  vec3 below=resin;
+  vec3 transmitted=outgoingLight;
   #ifdef USE_TRANSMISSION
     vec2 screen=.5+.5*gateClip.xy/gateClip.w;
-    // The web diffuser ends inside the mould. Keep the resin under the
-    // perimeter instead of sampling the already lit metal rim a second time.
-    vec2 hit=localPoint.xy-localEye.xy*(.244/max(.08,localEye.z));
-    if(abs(hit.x)<2.19 && hit.y>.32 && hit.y<3.38)
-      below=textureLod(transmissionSamplerMap,screen,0.).rgb;
+    transmitted=textureLod(transmissionSamplerMap,screen,0.).rgb;
+    // Project onto the real diffuser, which sits at z=-.038. The shallow
+    // lip around its perimeter changes the optical path continuously.
+    vec2 hit=localPoint.xy-localEye.xy*((localPoint.z+.038)/max(.08,localEye.z));
+    vec2 inset=vec2(2.4,1.735)-abs(hit-vec2(0.,1.86));
+    vec2 through=smoothstep(vec2(.12),vec2(.29),inset);
+    below=mix(resin,transmitted,through.x*through.y);
   #endif
   float mask=max(die.a,embossed);
   vec3 stamp=mix(die.rgb,kraft().rgb,tab);
   float edge=1.-smoothstep(.3,.6,die.r);
   vec3 vent=mix(shutter().rgb,glint().rgb,edge);
   stamp=mix(stamp,vent,vane);
+  // Carry the jacket's grazing light across the mould, without tinting
+  // the ink or flattening the highlights on the inserted mechanism.
+  vec2 border=min(uv,1.-uv)*vec2(5.,3.7);
+  float roll=1.-smoothstep(0.,.55,min(border.x,border.y));
+  float sheen=pow(max(0.,1.-abs(localEye.z)),2.);
+  // The wide, unprinted lips of the die are the same resin as the centre.
+  // Keep engraved strokes, bevel glints and the kraft tab distinct.
+  float unprinted=(1.-smoothstep(.10,.18,length(stamp-resin)))*(1.-max(tab,vane));
+  stamp=mix(stamp,resin,.76*unprinted*(1.-opening));
+  float wash=(.06+.13*roll+.27*sheen)*(1.-opening);
+  vec3 light=wash*(jacket-resin);
+  below+=light;
+  stamp+=light*unprinted;
   vec3 printLayer=mix(below,stamp,max(mask,tab));
   vec3 sheet=frost.rgb+(1.-frost.a)*printLayer;
   sheet=mix(sheet,mix(reflection().rgb,pinLight().rgb,edge),vane*mask*frost.a);
   // At steep angles the edge and backing are separate physical surfaces.
-  float face=step(.19,localPoint.z)*smoothstep(.04,.2,abs(localEye.z));
+  float face=smoothstep(.04,.2,abs(localEye.z));
+  float frontFace=face*step(.19,localPoint.z);
   vec3 rim=mix(backing().rgb,jacket,step(-.17,localPoint.z));
-  vec3 loose=mix(outgoingLight,heroLinear(stamp),max(mask,tab));
+  // Both faces of the detached lid look through the same sheet. Sampling
+  // the opaque pass preserves the depth of the actual reels behind it.
+  vec3 loose=mix(transmitted,outgoingLight,.13+.32*sheen);
+  loose=mix(loose,heroLinear(stamp),max(mask,tab));
   loose=mix(loose,heroLinear(frost.rgb/max(frost.a,.001)),frost.a);
-  lit=mix(heroLinear(rim),mix(loose,heroLinear(sheet),assembled),face);
+  vec3 mounted=mix(heroLinear(rim),heroLinear(sheet),frontFace);
+  lit=mix(mix(heroLinear(rim),loose,face),mounted,assembled);
   // Visit only has a daylight master. Retain the site's smoked glass and
   // send the same die marks through the dark ink palette.
   vec3 nightInk=mix(vec3(.024,.032,.037),stamp,.063+.22*embossed);
-  vec3 smoked=mix(outgoingLight,nightInk,face*mask*(1.-frost.a)*(1.-tab));
+  vec3 smoked=mix(outgoingLight,nightInk,mix(face,frontFace,assembled)*mask*(1.-frost.a)*(1.-tab));
   lit=mix(lit,smoked,rhineTheme);
 `;
 

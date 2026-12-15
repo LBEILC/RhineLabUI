@@ -61,6 +61,19 @@ export class VisitRotors {
     });
   }
 
+  // In the viewer the cover and reels can be metres apart. From the rear
+  // the lid is behind the reels, so its transmission capture must exclude
+  // them. Draw them over the glass, still depth-tested against the backing.
+  orderForView(reels: THREE.Mesh[], eyeZ: number) {
+    if (!this.hero) return;
+    for (const [i, mesh] of reels.entries()) {
+      const rear = eyeZ < (mesh.parent?.position.z ?? 0) + .07;
+      const material = mesh.material as THREE.MeshBasicMaterial;
+      material.forceSinglePass = true;
+      material.transparent = rear;
+      mesh.renderOrder = rear ? 25 - i : 24 + i;
+    }
+  }
   prepare(mesh: THREE.Mesh) {
     // Three's glass captures only the opaque queue. Accumulate transmitted
     // emission there, after the substrate and before the cover samples it.

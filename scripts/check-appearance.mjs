@@ -99,6 +99,19 @@ assert.ok(
   ),
   "Array, selected frost and revealed cover retain their calibrated roughness",
 );
+// Rack shading follows each physical copy independently during a reversal.
+appearance.stock = { hero: {} };
+appearance.apply(returning, .2);
+appearance.apply(group, 1);
+assert.equal(returning.children[0].material.defines.RHINE_RACK, true);
+assert.ok(!body.material.defines.RHINE_RACK);
+appearance.apply(group, .3);
+const rackVersion = body.material.version;
+appearance.apply(group, .6);
+assert.equal(body.material.version, rackVersion, "No recompile inside the blend");
+appearance.apply(group, 1);
+assert.equal(body.material.defines.RHINE_RACK, false);
+assert.equal(returning.children[0].material.defines.RHINE_RACK, true);
 appearance.dispose(returning);
 assert.ok(body.material.color.r > 0);
 console.log(

@@ -91,6 +91,18 @@ export class VisitLighting {
   }
 }
 
+// The lifted shell and the instanced tray must look up the same exposure
+// even halfway through a drag. Both origins are in the moving rack's space.
+export const railExposure = `
+    float x=clamp(rail.x,-2.,2.);
+    float i=floor(x), j=ceil(x);
+    float a=i<=0.?(i+2.)*40.+clamp(rail.y+19.,0.,39.):120.+(i-1.)*60.+clamp(rail.y+39.,0.,59.);
+    float b=j<=0.?(j+2.)*40.+clamp(rail.y+19.,0.,39.):120.+(j-1.)*60.+clamp(rail.y+39.,0.,59.);
+    visitExposure=mix(texture2D(visitLight,vec2((.5+t)/226.,(a+.5)/240.)),
+      texture2D(visitLight,vec2((.5+t)/226.,(b+.5)/240.)),fract(x));
+    visitShelf=rail;
+`;
+
 export const rackVertex = `
   visitCoord=vec3((position.x+2.502)/5.002,(.1792-position.z)/.3142,position.y/3.7023);
   visitScreen=gl_Position;
@@ -105,13 +117,7 @@ export const rackVertex = `
     // In the looping scene the selection can change in mid-drag. Sample the
     // bank at the actual rail position so the whole rack doesn't flash.
     vec2 rail=vec2(instanceMatrix[3].x/5.2,(instanceMatrix[3].z+2.17)/visitPitch);
-    float x=clamp(rail.x,-2.,2.);
-    float i=floor(x), j=ceil(x);
-    float a=i<=0.?(i+2.)*40.+clamp(rail.y+19.,0.,39.):120.+(i-1.)*60.+clamp(rail.y+39.,0.,59.);
-    float b=j<=0.?(j+2.)*40.+clamp(rail.y+19.,0.,39.):120.+(j-1.)*60.+clamp(rail.y+39.,0.,59.);
-    visitExposure=mix(texture2D(visitLight,vec2((.5+t)/226.,(a+.5)/240.)),
-      texture2D(visitLight,vec2((.5+t)/226.,(b+.5)/240.)),fract(x));
-    visitShelf=rail;
+    ${railExposure}
   }
 `;
 

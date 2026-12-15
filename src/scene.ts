@@ -597,7 +597,8 @@ export class ArchiveScene {
       model.add(mesh);
       meshes.push(mesh);
     });
-    if (this.visit?.rotors) meshes.push(...this.visit.rotors.attach(model, true));
+    const reels = this.visit?.rotors?.attach(model, true) ?? [];
+    meshes.push(...reels);
     this.appearance.prepare(model);
     this.appearance.apply(model, 1);
     this.appearance.setClarity(model, this.modelClarity());
@@ -628,6 +629,7 @@ export class ArchiveScene {
     meshes.push(label);
     return {
       model,
+      setView: (eyeZ: number) => this.visit?.rotors?.orderForView(reels, eyeZ),
       setClarity: (value: number, spread = 0) => this.appearance.setClarity(model, value, spread),
       dispose: () => {
         for (const mesh of meshes) {
@@ -1530,7 +1532,7 @@ export class ArchiveScene {
     // are disabled; the document mask uses the same timeline independently.
     this.decryption.update(dt, detail > .78 && this.lift.value > 3.3, false,
       cinematic ? shot + 5 : undefined);
-    this.appearance.apply(this.model, ease(this.lift.value / 0.4));
+    this.appearance.apply(this.model, ease(this.lift.value / 0.4), !cinematic && this.lift.value <= .401);
     this.appearance.setClarity(this.model, this.modelClarity());
     // Reference 26.92–27.76: the array travels horizontally into a white field.
     const entry = cinematic ? ease((shot - 21.9) / 0.86) : this.reveal;
@@ -1953,15 +1955,8 @@ export class ArchiveScene {
         object.modelViewMatrix.multiplyMatrices(this.camera.matrixWorldInverse, object.matrixWorld);
         object.normalMatrix.getNormalMatrix(object.modelViewMatrix);
         state.floats(...object.modelViewMatrix.elements, ...object.normalMatrix.elements, ...object.matrixWorld.elements);
-        const mat = object.material as THREE.MeshPhysicalMaterial;
-        // Three increments material.version for its own double-sided transmission
-        // passes. Track application-controlled inputs, not that render-side counter.
-        state.add(object.geometry.id, mat.uuid, mat.map?.uuid, mat.map?.version ?? 0);
-        state.floats(
-          mat.opacity, mat.roughness, mat.metalness, mat.transmission, mat.thickness,
-          mat.attenuationDistance, mat.clearcoat, mat.clearcoatRoughness,
-          mat.color.r, mat.color.g, mat.color.b,
-          mat.attenuationColor?.r ?? 0, mat.attenuationColor?.g ?? 0, mat.attenuationColor?.b ?? 0);
+        state.add(object.geometry.id);
+        state.material(object.material);
         for (const name of ['appearance', 'glassClarity', 'themeAmount', 'subduedIndex'])
           state.floats(object.userData[name]?.value ?? 0);
         if (object instanceof THREE.InstancedMesh)

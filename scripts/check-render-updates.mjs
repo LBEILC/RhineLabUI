@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {InstancedBufferAttribute} from 'three';
+import {InstancedBufferAttribute, ShaderMaterial, MeshPhysicalMaterial} from 'three';
 import {InstanceUpdates} from '../src/instance-updates.ts';
 import {RenderState} from '../src/render-state.ts';
 const attribute=new InstancedBufferAttribute(new Float32Array(64),16);
@@ -18,5 +18,19 @@ assert.equal(sample(1,.100001,'new texture',undefined),true);
 assert.equal(sample(1,.100001),true,'Removed objects invalidate');
 assert.equal(sample(1,.100001),false);
 state.invalidate();assert.equal(sample(1,.100001),true,'Resize and context restoration invalidate');
+const well = new ShaderMaterial(), cover = new MeshPhysicalMaterial();
+const still = () => {
+  state.begin();
+  state.material(well);
+  state.material(cover);
+  return state.end();
+};
+assert.equal(still(),true);
+assert.equal(still(),false,'A shader without diffuse colour can reach static reuse');
+cover.color.r=.2;
+assert.equal(still(),true,'Colour changes resume rendering');
+assert.equal(still(),false);
+cover.transmission=.8;
+assert.equal(still(),true,'Glass changes resume rendering');
 state.begin();state.add(16777216);state.end();state.begin();state.add(16777217);assert.equal(state.end(),true,'Version counters retain integer precision');
 console.log('GPU value comparison, pending buffer ranges, texture changes, removed objects and explicit invalidation passed.');

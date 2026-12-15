@@ -164,7 +164,7 @@ export class CardAppearance {
     });
   }
 
-  apply(group: THREE.Group, value: number) {
+  apply(group: THREE.Group, value: number, inRack = value < 1) {
     for (const child of group.children) {
       const mesh = child as THREE.Mesh;
       if (mesh.userData.surface === "Visit_Rotor") {
@@ -182,6 +182,10 @@ export class CardAppearance {
       const { high, low } = palette;
       if (!low) continue;
       const mat = mesh.material as Surface;
+      if (this.stock?.hero && Boolean(mat.defines?.RHINE_RACK) !== inRack) {
+        mat.defines = { ...mat.defines, RHINE_RACK: inRack };
+        mat.needsUpdate = true;
+      }
       mat.color.copy(low.color).lerp(high.color, value);
       if (
         mat.attenuationColor &&

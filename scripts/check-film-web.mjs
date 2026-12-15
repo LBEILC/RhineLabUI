@@ -250,6 +250,12 @@ if (rotors) {
     assert.equal((data.hero.rotor(shader).match(/case \d+:/g) ?? []).length, data.counts.materials);
     data.prepare(parts[0]);
     assert.equal(parts[0].material.blendSrc, THREE.OneFactor);
+    data.orderForView(parts, -4);
+    assert.ok(parts.every(p => p.material.transparent && p.material.depthTest && p.material.forceSinglePass));
+    assert.ok(parts[1].renderOrder < parts[0].renderOrder);
+    data.orderForView(parts, 4);
+    assert.ok(parts.every(p => !p.material.transparent));
+    assert.ok(parts[0].renderOrder < parts[1].renderOrder);
     for (const f of [756, 827, 980, 1024, null]) {
       data.hero.update(f);
       assert.equal(shader.uniforms.opening.value, Number(f !== null));

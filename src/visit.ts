@@ -3,7 +3,9 @@ import { sampleCurve } from "./decryption";
 import { VisitStock } from "./visit-stock";
 import { VisitRotors } from "./visit-rotors";
 import { VisitHero } from "./visit-hero";
-import { VisitLighting, rackId, rackVertex, trayCount, sampleCount } from "./visit-lighting";
+import { VisitLighting, rackId, rackVertex, railExposure, trayCount, sampleCount } from "./visit-lighting";
+
+type Shader = Parameters<THREE.Material["onBeforeCompile"]>[0];
 
 const plates = import.meta.glob<string>(["../.tools/visit-stock.json", "../.tools/visit-hero.json"], {
   query: "?url", import: "default", eager: true,
@@ -38,7 +40,7 @@ export async function loadVisit(filtering: number) {
     if (visit.lighting) visit.lighting.insert = visit.stock.insert();
     visit.rotors = new VisitRotors(rotors);
     if (visit.lighting && hero)
-      visit.stock.hero = visit.rotors.hero = new VisitHero(hero);
+      visit.stock.hero = visit.rotors.hero = new VisitHero(hero, visit);
   }
   return visit;
 }
@@ -117,19 +119,7 @@ export class Visit {
     else if (offset !== buffer.byteLength) throw Error("Unexpected Visit geometry");
     this.material.name = "Visit / laminate";
     this.material.onBeforeCompile = (shader) => {
-      if (this.lighting) {
-        shader.uniforms.visitStandard = this.lighting.finish.standard;
-        shader.uniforms.visitInsert = { value: this.lighting.insert };
-        shader.uniforms.visitInk = { value: this.lighting.finish.ink };
-      }
-      Object.assign(shader.uniforms, {
-        visitLight: { value: this.light },
-        visitRamps: { value: this.ramps },
-        visitValues: { value: this.values },
-        visitPitch: this.pitch,
-        visitTime: this.frame,
-        visitOpening: this.opening,
-      });
+      this.bindRack(shader);
       shader.vertexShader =
         vertex +
         shader.vertexShader.replace(
@@ -156,6 +146,57 @@ export class Visit {
           "outgoingLight=laminate();\n#include <opaque_fragment>",
         );
     };
+  }
+  private bindRack(shader: Shader) {
+    if (this.lighting) {
+      shader.uniforms.visitStandard = this.lighting.finish.standard;
+      shader.uniforms.visitInsert = { value: this.lighting.insert };
+      shader.uniforms.visitInk = { value: this.lighting.finish.ink };
+    }
+    Object.assign(shader.uniforms, {
+      visitLight: { value: this.light },
+      visitRamps: { value: this.ramps },
+      visitValues: { value: this.values },
+      visitPitch: this.pitch,
+      visitTime: this.frame,
+      visitOpening: this.opening,
+    });
+  }
+
+  // Start each lifting shell at the rack's actual material, including side
+  // shading and top light. A returning copy runs this same blend backwards.
+  blendRack(shader: Shader, surface: string) {
+    if (!this.lighting) return;
+    this.bindRack(shader);
+    // Keep the same uniform bindings when Three reuses either program, but
+    // leave the tray node graph out of close-ups and the turntable entirely.
+    const rackOnly = (source: string) => `\n#ifdef RHINE_RACK\n${source}\n#endif\n`;
+    const layer = surface === "Index_Inlay" ? "(abs(normal.y)>.7?3.:4.)"
+      : surface === "Titanium_Fasteners" ? "13."
+      : "(abs(normal.z)>.7?0.:abs(normal.y)>.7?1.:2.)";
+    shader.vertexShader = rackOnly(vertex + "uniform float rhineTheme;") +
+      shader.vertexShader.replace("#include <project_vertex>", `
+        #include <project_vertex>
+        #ifdef RHINE_RACK
+        {
+          visitCoord=clamp(vec3((position.x+2.502)/5.002,(.1792-position.z)/.3142,position.y/3.7023),0.,1.);
+          visitScreen=gl_Position;
+          visitLayer=${layer};
+          visitDark=rhineTheme;
+          vec2 rail=vec2(modelMatrix[3].x/5.2,(modelMatrix[3].z+2.17)/visitPitch);
+          float t=visitTime-673.-.5*max(0.,visitTime-771.);
+          ${railExposure}
+        }
+        #endif
+      `);
+    shader.fragmentShader = rackOnly(header + this.lighting.program) +
+      shader.fragmentShader.replace("#include <opaque_fragment>", `
+        #ifdef RHINE_RACK
+        if(archiveQuality<1.)
+          outgoingLight=mix(laminate(),outgoingLight,archiveQuality);
+        #endif
+        #include <opaque_fragment>
+      `);
   }
   installFocus(mat: THREE.ShaderMaterial) {
     mat.uniforms.visitLens = this.softness;
