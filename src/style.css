@@ -1517,13 +1517,22 @@ button {
 .loading {
   position: absolute;
   inset: 0;
-  background: #e8e5e1;
+  /* Match the viewport that supplies the foreground, including on reload. */
+  background-color: inherit;
+  --entry-muted: #54534b;
+  --entry-rule: #706e63;
+  --entry-track: #bab3a5;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-direction: column;
   z-index: 50;
   transition: opacity 0.6s;
+}
+[data-dark-surface="true"] .loading {
+  --entry-muted: var(--theme-muted);
+  --entry-rule: var(--theme-muted);
+  --entry-track: var(--theme-line);
 }
 .loading.loaded {
   opacity: 0;
@@ -1537,16 +1546,17 @@ button {
 .loading-mark svg {
   width: 100%;
   height: 100%;
+  fill: currentColor;
 }
 .loading > span {
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 2px;
-  color: #888277;
+  color: var(--entry-muted);
 }
 .loading > i {
   width: 180px;
   height: 1px;
-  background: #bab3a5;
+  background: var(--entry-track);
   position: relative;
   margin-top: 20px;
   overflow: hidden;
@@ -1556,11 +1566,11 @@ button {
   position: absolute;
   inset: 0;
   width: 60px;
-  background: #414639;
+  background: currentColor;
   animation: loading 1.3s ease-in-out infinite;
 }
 .error-state {
-  width: 700px;
+  width: min(700px, 90vw);
   text-align: center;
 }
 .error-state strong {
@@ -1569,7 +1579,7 @@ button {
 .error-state p {
   font-size: 18px;
   line-height: 2;
-  color: #7c7568;
+  color: var(--entry-muted);
 }
 .error-state button {
   margin-top: 30px;
