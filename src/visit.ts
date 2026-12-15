@@ -36,11 +36,11 @@ export async function loadVisit(filtering: number) {
   if (!res.ok) throw Error("Visit data unavailable");
   const visit = new Visit(await res.arrayBuffer());
   if (stock && rotors) {
-    visit.stock = new VisitStock(stock, filtering);
+    const cassette = visit.lighting && hero ? new VisitHero(hero, visit) : undefined;
+    visit.stock = new VisitStock(stock, filtering, cassette);
     if (visit.lighting) visit.lighting.insert = visit.stock.insert();
     visit.rotors = new VisitRotors(rotors);
-    if (visit.lighting && hero)
-      visit.stock.hero = visit.rotors.hero = new VisitHero(hero, visit);
+    visit.rotors.hero = cassette;
   }
   return visit;
 }

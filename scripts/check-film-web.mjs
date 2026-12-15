@@ -236,6 +236,12 @@ if (rotors) {
   });
   if (hero) {
     const { VisitHero } = await import("../src/visit-hero.ts");
+    const { isCoverMark } = await import("../src/visit-stock.ts");
+    const marks = plate.layers.filter(isCoverMark);
+    assert.equal(marks.length, 144);
+    assert.ok(!marks.some(([, name]) => /^(Frame|Inlay) \//.test(name)));
+    assert.ok(marks.some(([, name, ink]) => name === "RHINE LAB,LLC." && ink === "enamel"));
+    assert.equal(marks.filter(([, name]) => name === "Lapped edge" || name === "Lipped edge").length, 7);
     const graphs = JSON.parse(hero);
     for (const { frames, tracks, code } of [graphs.shell, graphs.rotors]) {
       assert.ok(tracks.every(row => row.length === frames.length && row.every(Number.isFinite)));
@@ -247,6 +253,7 @@ if (rotors) {
     const shader = { uniforms: {}, vertexShader: "#include <project_vertex>", fragmentShader: "#include <opaque_fragment>" };
     data.hero.shellMaterial(shader, "Frosted_Polymer", null);
     assert.match(shader.fragmentShader, /transmissionSamplerMap/);
+    assert.match(shader.fragmentShader, /float mask=die\.a;/, "Blank areas between letters must remain clear");
     assert.equal((data.hero.rotor(shader).match(/case \d+:/g) ?? []).length, data.counts.materials);
     data.prepare(parts[0]);
     assert.equal(parts[0].material.blendSrc, THREE.OneFactor);

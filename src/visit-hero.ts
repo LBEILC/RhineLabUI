@@ -172,7 +172,6 @@ const front = `
   vec2 offset=(drill-pin)*(1.-smoothstep(32.,82.,distance(q,pin)));
   vec4 die=texture2D(heroPlate,uv+offset/vec2(1584.,-1062.));
   float tab=step(55.5,q.x)*step(q.x,135.7)*step(q.y,57.5);
-  float embossed=step(27.,q.x)*step(q.x,101.)*step(386.,q.y)*step(q.y,972.)*step(.1,die.a);
   float vane=step(1050.,q.x)*step(898.,q.y)*step(q.x,1377.)*step(q.y,963.);
   vec3 resin=pressing().rgb;
   vec3 below=resin;
@@ -187,7 +186,9 @@ const front = `
     vec2 through=smoothstep(vec2(.12),vec2(.29),inset);
     below=mix(resin,transmitted,through.x*through.y);
   #endif
-  float mask=max(die.a,embossed);
+  // Coverage comes only from the die paths. A bounding rectangle would
+  // turn the space around and inside the vertical letters into opaque ink.
+  float mask=die.a;
   vec3 stamp=mix(die.rgb,kraft().rgb,tab);
   float edge=1.-smoothstep(.3,.6,die.r);
   vec3 vent=mix(shutter().rgb,glint().rgb,edge);
@@ -197,14 +198,8 @@ const front = `
   vec2 border=min(uv,1.-uv)*vec2(5.,3.7);
   float roll=1.-smoothstep(0.,.55,min(border.x,border.y));
   float sheen=pow(max(0.,1.-abs(localEye.z)),2.);
-  // The wide, unprinted lips of the die are the same resin as the centre.
-  // Keep engraved strokes, bevel glints and the kraft tab distinct.
-  float unprinted=(1.-smoothstep(.10,.18,length(stamp-resin)))*(1.-max(tab,vane));
-  stamp=mix(stamp,resin,.76*unprinted*(1.-opening));
   float wash=(.06+.13*roll+.27*sheen)*(1.-opening);
-  vec3 light=wash*(jacket-resin);
-  below+=light;
-  stamp+=light*unprinted;
+  below+=wash*(jacket-resin);
   vec3 printLayer=mix(below,stamp,max(mask,tab));
   vec3 sheet=frost.rgb+(1.-frost.a)*printLayer;
   sheet=mix(sheet,mix(reflection().rgb,pinLight().rgb,edge),vane*mask*frost.a);
@@ -221,7 +216,8 @@ const front = `
   lit=mix(mix(heroLinear(rim),loose,face),mounted,assembled);
   // Visit only has a daylight master. Retain the site's smoked glass and
   // send the same die marks through the dark ink palette.
-  vec3 nightInk=mix(vec3(.024,.032,.037),stamp,.063+.22*embossed);
+  float lettering=step(27.,q.x)*step(q.x,101.)*step(386.,q.y)*step(q.y,972.);
+  vec3 nightInk=mix(vec3(.024,.032,.037),stamp,.063+.22*lettering);
   vec3 smoked=mix(outgoingLight,nightInk,mix(face,frontFace,assembled)*mask*(1.-frost.a)*(1.-tab));
   lit=mix(lit,smoked,rhineTheme);
 `;

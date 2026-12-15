@@ -5,6 +5,14 @@ type Layer = [number, string, string, number, string];
 type Stock = { label: Layer[]; layers: Layer[]; samples: number[][] };
 type Shader = Parameters<THREE.Material["onBeforeCompile"]>[0];
 
+// sleeve.py builds these solid returns on the resin pressing. They are
+// neither ink nor bevels on the removable clear sheet. Keep the original
+// combined die only for the older comparison without a separate pressing.
+const backingFills = new Set(["Frame / crown", "Frame / left", "Inlay / return", "Inlay / right"]);
+export function isCoverMark([, name]: Layer) {
+  return !backingFills.has(name);
+}
+
 // The drawing uses the 1584-unit die, measured from the top centre (938,136).
 const dx = 5 / 1584, dy = 3.654 / 1050;
 export const paperWidth = 276.2 * dx, paperHeight = 118.54 * dy;
@@ -48,7 +56,7 @@ function moulding(layers: Layer[], filtering: number) {
       c.strokeStyle = "#8c735f";
       c.stroke(face);
       c.restore();
-      // A dedicated alpha value separates the stamp from the cast margin.
+      // Retain the glyph's coverage, including its transparent counters.
       c.globalCompositeOperation = "destination-out";
       c.fillStyle = "#000";
       c.fill(face, "evenodd");
@@ -69,15 +77,16 @@ function moulding(layers: Layer[], filtering: number) {
 }
 
 export class VisitStock {
-  hero?: VisitHero;
+  readonly hero?: VisitHero;
   readonly mould: THREE.CanvasTexture;
   readonly nodes = new Float32Array(27);
   readonly opening = { value: 0 };
   private readonly data: Stock;
 
-  constructor(data: Stock, filtering: number) {
+  constructor(data: Stock, filtering: number, hero?: VisitHero) {
     this.data = data;
-    this.mould = moulding(data.layers, filtering);
+    this.hero = hero;
+    this.mould = moulding(hero ? data.layers.filter(isCoverMark) : data.layers, filtering);
     this.update(null);
   }
 
