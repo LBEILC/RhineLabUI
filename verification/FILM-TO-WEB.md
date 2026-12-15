@@ -1,5 +1,13 @@
 # RhineLabFilm → 网页光学实验
 
+## 2026-12-15 网页正式版
+
+网页默认启用 Film 版，原有的 `?film=1` 链接继续有效。使用 `?film=0` 对照原版，选择只作用于本次 URL。以下各节记录实验阶段的行为和分发范围。
+
+获准公开的网页导出物仅限 `src/assets/visit/` 中的五份文件。默认加载 `visit-lighting.bin`（阵列和摄影曲线）、`visit-rotors.bin`（双环）、`visit-stock.json`（盖板和纸标）与 `visit-hero.json`（抽取材质）。`visit-daylight.bin` 用于 `?lighting=0` 或 `?stock=0` 的早期效果对照。Vite 为这些文件生成带内容指纹的 URL，全部进入 PWA 离线清单。
+
+普通检出直接构建。需要复现时，按下文后台命令依次执行 `art/extract_visit.py`、`art/extract_stock.py`、`art/extract_rotors.py`，检查后只将上述同名文件从 `.tools/` 复制到 `src/assets/visit/`。运行 `node --experimental-strip-types scripts/check-film-web.mjs` 和 `npm run build:cloudflare` 检查数据与发行包。源工程、视频、受限字体包及其余本机文件均不入库。
+
 ## 2026-12-15　透明前盖的衬边与竖排压字
 
 [同机位对照](http://127.0.0.1:5196/.tools/panel-1215/panel.png) · [暗色详情](http://127.0.0.1:5196/.tools/panel-1215/lettering.png) · [浅色拆解全盖](http://127.0.0.1:5196/.tools/panel-1215/full.png)。左侧是 55c73a8，右侧是本次修复，图片只在本机。

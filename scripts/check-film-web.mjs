@@ -4,7 +4,10 @@ import { readFile } from "node:fs/promises";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
-globalThis.location = { search: "?film=1" };
+globalThis.location = { search: "?film=0" };
+assert.equal((await import("../src/film-enabled.ts?legacy")).filmEnabled, false);
+globalThis.location = { search: "" };
+assert.equal((await import("../src/film-enabled.ts")).filmEnabled, true);
 const { ArchiveVisibility } = await import("../src/archive-visibility.ts");
 const { filmLens, filmField, filmLift, filmLamp } =
   await import("../src/film-motion.ts");
@@ -140,12 +143,9 @@ for (const pitch of [0.413, 0.466]) {
         assert.ok(keys.has(lane + "/" + row));
     }
 }
-const local = await readFile(
-  new URL("../.tools/visit-daylight.bin", import.meta.url),
-).catch((e) => {
-  if (e.code !== "ENOENT") throw e;
-});
-if (local) {
+const visitAsset = name => readFile(new URL(`../src/assets/visit/visit-${name}`, import.meta.url));
+const local = await visitAsset("daylight.bin");
+{
   assert.equal(local.toString("ascii", 0, 4), "RLF1");
   let start = 4 + 160 * 177 * 6 + 22 * 256 * 4 + 352 * 13 * 4;
   for (const [vertices, triangles] of [
@@ -169,8 +169,7 @@ if (local) {
     "Visit mesh indices, data lengths and optical cavity bounds passed.",
   );
 }
-const lighting = await readFile(new URL("../.tools/visit-lighting.bin", import.meta.url))
-  .catch(e => { if (e.code !== "ENOENT") throw e; });
+const lighting = await visitAsset("lighting.bin");
 const { rackId, trayCount, sampleCount, VisitLighting } = await import("../src/visit-lighting.ts");
 let id = 0;
 for (let l = -2; l <= 2; l++) {
@@ -178,7 +177,7 @@ for (let l = -2; l <= 2; l++) {
   assert.equal(rackId(l, 100), id - 1);
 }
 assert.equal(id, trayCount);
-if (lighting) {
+{
   assert.equal(lighting.toString("ascii", 0, 4), "RLF2");
   const offset = 4 + sampleCount * trayCount * 6;
   const mesh = local.subarray(4 + 160 * 177 * 6);
@@ -200,12 +199,8 @@ if (lighting) {
   rack.finish.dispose();
   console.log("Visit graph, outer rails, optics and handoff passed.");
 }
-const rotors = await readFile(
-  new URL("../.tools/visit-rotors.bin", import.meta.url),
-).catch((e) => {
-  if (e.code !== "ENOENT") throw e;
-});
-if (rotors) {
+const rotors = await visitAsset("rotors.bin");
+{
   const { VisitRotors } = await import("../src/visit-rotors.ts");
   const data = new VisitRotors(Uint8Array.from(rotors).buffer);
   assert.deepEqual(data.counts, {
@@ -225,16 +220,14 @@ if (rotors) {
     assert.equal(mesh.material.depthWrite, false);
     assert.equal(mesh.material.blending, THREE.CustomBlending);
   }
-  const plate = JSON.parse(await readFile(new URL("../.tools/visit-stock.json", import.meta.url)));
+  const plate = JSON.parse((await visitAsset("stock.json")).toString());
   assert.equal(plate.layers.length, 148);
   assert.equal(plate.label.length, 22);
   assert.ok(plate.label.some(x => x[1] === "NO.001" && x[4].includes("Z")));
   assert.ok(plate.samples.every(row => row.length === 27 && row.every(Number.isFinite)));
   console.log("Visit direct rotors, coating indices and sleeve paths passed.");
-  const hero = await readFile(new URL("../.tools/visit-hero.json", import.meta.url), "utf8").catch(e => {
-    if (e.code !== "ENOENT") throw e;
-  });
-  if (hero) {
+  const hero = await visitAsset("hero.json");
+  {
     const { VisitHero } = await import("../src/visit-hero.ts");
     const { isCoverMark } = await import("../src/visit-stock.ts");
     const marks = plate.layers.filter(isCoverMark);
@@ -242,7 +235,7 @@ if (rotors) {
     assert.ok(!marks.some(([, name]) => /^(Frame|Inlay) \//.test(name)));
     assert.ok(marks.some(([, name, ink]) => name === "RHINE LAB,LLC." && ink === "enamel"));
     assert.equal(marks.filter(([, name]) => name === "Lapped edge" || name === "Lipped edge").length, 7);
-    const graphs = JSON.parse(hero);
+    const graphs = JSON.parse(hero.toString());
     for (const { frames, tracks, code } of [graphs.shell, graphs.rotors]) {
       assert.ok(tracks.every(row => row.length === frames.length && row.every(Number.isFinite)));
       assert.ok(frames.every((f, i) => f === frames[0] + i * (frames[1] - frames[0])));

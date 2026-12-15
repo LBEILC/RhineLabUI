@@ -4,6 +4,8 @@
 
 **[在线体验 → rhine.lubeiluchen.cc](https://rhine.lubeiluchen.cc/)**
 
+网页版默认启用 Film 版的双环、标签、透明盖板和阵列光照，也可以[打开原版对照](https://rhine.lubeiluchen.cc/?film=0)。所需模型与材质数据已随仓库提供，运行和构建无需安装 Blender。
+
 iPhone 可用 Safari 打开在线版，通过“分享 → 添加到主屏幕”安装；从主屏幕图标进入可使用独立窗口。首次联网后，设置中显示“离线资源已就绪”即可离线浏览档案和模型。支持桌面不同比例、手机横竖屏和触摸操作。[安装与更新说明](docs/PWA.md)
 
 ![莱茵生命终端：由透明档案盒构成的三维阵列](docs/media/archive.jpg)

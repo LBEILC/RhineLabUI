@@ -1,0 +1,2 @@
+src/assets/visit/*.bin binary
+src/assets/visit/*.json text eol=lf

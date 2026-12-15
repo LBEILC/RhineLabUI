@@ -4,37 +4,31 @@ import { VisitStock } from "./visit-stock";
 import { VisitRotors } from "./visit-rotors";
 import { VisitHero } from "./visit-hero";
 import { VisitLighting, rackId, rackVertex, railExposure, trayCount, sampleCount } from "./visit-lighting";
+import daylightUrl from "./assets/visit/visit-daylight.bin?url";
+import lightingUrl from "./assets/visit/visit-lighting.bin?url";
+import rotorsUrl from "./assets/visit/visit-rotors.bin?url";
+import stockUrl from "./assets/visit/visit-stock.json?url";
+import heroUrl from "./assets/visit/visit-hero.json?url";
 
 type Shader = Parameters<THREE.Material["onBeforeCompile"]>[0];
 
-const plates = import.meta.glob<string>(["../.tools/visit-stock.json", "../.tools/visit-hero.json"], {
-  query: "?url", import: "default", eager: true,
-});
+async function asset(url: string) {
+  const response = await fetch(url);
+  if (!response.ok) throw Error(`Visit asset unavailable (${response.status}): ${url}`);
+  return response;
+}
 
-// Geometry and shader parameters extracted by art/extract_visit.py. Optional on
-// clean checkouts. These are object-local 1D color ramps, not film images.
-const files = import.meta.glob<string>("../.tools/visit-*.bin", {
-  query: "?url",
-  import: "default",
-  eager: true,
-});
 export async function loadVisit(filtering: number) {
-  const plate = plates["../.tools/visit-stock.json"];
-  const full = plate && files["../.tools/visit-rotors.bin"] &&
-    new URLSearchParams(location.search).get("stock") !== "0";
-  const useGraph = full && new URLSearchParams(location.search).get("lighting") !== "0";
-  const url = (useGraph && files["../.tools/visit-lighting.bin"]) || files["../.tools/visit-daylight.bin"];
-  if (!url) return;
-  const heroUrl = useGraph && new URLSearchParams(location.search).get("hero") !== "0"
-    && plates["../.tools/visit-hero.json"];
-  const [res, stock, rotors, hero] = await Promise.all([
-    fetch(url),
-    full ? fetch(plate).then(r => r.json()) : undefined,
-    full ? fetch(files["../.tools/visit-rotors.bin"]).then(r => r.arrayBuffer()) : undefined,
-    heroUrl ? fetch(heroUrl).then(r => r.json()) : undefined,
+  const params = new URLSearchParams(location.search);
+  const full = params.get("stock") !== "0";
+  const useGraph = full && params.get("lighting") !== "0";
+  const [data, stock, rotors, hero] = await Promise.all([
+    asset(useGraph ? lightingUrl : daylightUrl).then(r => r.arrayBuffer()),
+    full ? asset(stockUrl).then(r => r.json()) : undefined,
+    full ? asset(rotorsUrl).then(r => r.arrayBuffer()) : undefined,
+    useGraph && params.get("hero") !== "0" ? asset(heroUrl).then(r => r.json()) : undefined,
   ]);
-  if (!res.ok) throw Error("Visit data unavailable");
-  const visit = new Visit(await res.arrayBuffer());
+  const visit = new Visit(data);
   if (stock && rotors) {
     const cassette = visit.lighting && hero ? new VisitHero(hero, visit) : undefined;
     visit.stock = new VisitStock(stock, filtering, cassette);
