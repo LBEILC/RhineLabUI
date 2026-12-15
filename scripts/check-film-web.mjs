@@ -231,5 +231,32 @@ if (rotors) {
   assert.ok(plate.label.some(x => x[1] === "NO.001" && x[4].includes("Z")));
   assert.ok(plate.samples.every(row => row.length === 27 && row.every(Number.isFinite)));
   console.log("Visit direct rotors, coating indices and sleeve paths passed.");
+  const hero = await readFile(new URL("../.tools/visit-hero.json", import.meta.url), "utf8").catch(e => {
+    if (e.code !== "ENOENT") throw e;
+  });
+  if (hero) {
+    const { VisitHero } = await import("../src/visit-hero.ts");
+    const graphs = JSON.parse(hero);
+    for (const { frames, tracks, code } of [graphs.shell, graphs.rotors]) {
+      assert.ok(tracks.every(row => row.length === frames.length && row.every(Number.isFinite)));
+      assert.ok(frames.every((f, i) => f === frames[0] + i * (frames[1] - frames[0])));
+      for (const match of code.join("\n").matchAll(/heroKey\((\d+)\)/g))
+        assert.ok(+match[1] < tracks.length);
+    }
+    data.hero = new VisitHero(graphs);
+    const shader = { uniforms: {}, vertexShader: "#include <project_vertex>", fragmentShader: "#include <opaque_fragment>" };
+    data.hero.shellMaterial(shader, "Frosted_Polymer", null);
+    assert.match(shader.fragmentShader, /transmissionSamplerMap/);
+    assert.equal((data.hero.rotor(shader).match(/case \d+:/g) ?? []).length, data.counts.materials);
+    data.prepare(parts[0]);
+    assert.equal(parts[0].material.blendSrc, THREE.OneFactor);
+    for (const f of [756, 827, 980, 1024, null]) {
+      data.hero.update(f);
+      assert.equal(shader.uniforms.opening.value, Number(f !== null));
+      assert.ok(shader.uniforms.heroControls.value.every(Number.isFinite));
+    }
+    data.hero.dispose();
+    console.log("Visit cassette graphs, premultiplied optics and playback controls passed.");
+  }
 }
 console.log("Film lens, lamp, waves, reveal, return and folded assembly passed.");

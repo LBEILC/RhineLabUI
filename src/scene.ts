@@ -2012,6 +2012,7 @@ export class ArchiveScene {
     return {
       visit: this.visit?.tray.attributes.position.count,
       lighting: !!this.visit?.lighting,
+      hero: !!this.visit?.stock?.hero,
       stock: !!this.visit?.stock,
       rotors: this.visit?.rotors?.counts,
       surfaces: this.model.children.map(m => m.userData.surface ?? "Label"),

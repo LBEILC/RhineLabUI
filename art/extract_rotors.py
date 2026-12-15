@@ -1,5 +1,6 @@
 """Read the complete VISIT turntable in background Blender, without renders or saves."""
 from pathlib import Path
+import runpy
 from struct import pack
 from collections import Counter
 from mathutils import Vector
@@ -145,3 +146,6 @@ for j,(vertices,triangles) in enumerate(groups):
 out.write_bytes(data)
 print(counts, len(pigments), out.stat().st_size)
 out.with_suffix('.txt').write_text('\n\n'.join('\n'.join(group) for group in names), encoding='utf8')
+
+hero = runpy.run_path(str(Path(__file__).with_name('visit_hero.py')))
+hero['extract'](pigments, out)

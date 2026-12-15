@@ -1,8 +1,10 @@
 import * as THREE from "three";
+import type { VisitHero } from "./visit-hero";
 
 // See art/extract_rotors.py. The data are the evaluated meshes, not
 // cross-section approximations. Splits only occur at material boundaries.
 export class VisitRotors {
+  hero?: VisitHero;
   readonly groups: THREE.BufferGeometry[] = [];
   readonly ramps: THREE.DataTexture;
   readonly counts: { meshes: number; curves: number; materials: number; triangles: number };
@@ -64,7 +66,7 @@ export class VisitRotors {
     // emission there, after the substrate and before the cover samples it.
     const mat = new THREE.MeshBasicMaterial({
       side: THREE.DoubleSide, depthWrite: false,
-      blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor,
+      blending: THREE.CustomBlending, blendSrc: this.hero ? THREE.OneFactor : THREE.SrcAlphaFactor,
       blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor,
       blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
     });
@@ -85,7 +87,7 @@ export class VisitRotors {
           ray=normalize((-mvPosition.xyz)*mat3(modelViewMatrix));
           point=position;
         `);
-      shader.fragmentShader = varying + optics + shader.fragmentShader.replace(
+      shader.fragmentShader = varying + (this.hero?.rotor(shader) ?? optics) + shader.fragmentShader.replace(
         "#include <opaque_fragment>", "gl_FragColor=rotor();",
       );
     };

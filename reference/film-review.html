@@ -232,7 +232,20 @@
     const frames = [...document.querySelectorAll("iframe")];
     const rotors = new URLSearchParams(location.search).get("rotors") === "1";
     const lighting = new URLSearchParams(location.search).get("lighting") === "1";
-    if (lighting) {
+    const hero = new URLSearchParams(location.search).get("hero") === "1";
+    if (hero) {
+      $("h1").textContent = "抽出档案的材质与光照";
+      const captions = document.querySelectorAll("figcaption");
+      captions[0].innerHTML = "<b>A　上一版</b><small>82b14f5</small>";
+      captions[1].innerHTML = "<b>B　工程材质</b><small>VISIT / X-001</small>";
+      frames[0].title = "上一版抽出档案";
+      frames[1].title = "工程材质与光照";
+      const links = $(".links").children;
+      links[1].textContent = "上一版详情 ↗";
+      links[1].href = "/?film=1&hero=0&scene=detail";
+      links[2].textContent = "实验版详情 ↗";
+      links[2].href = "/?film=1&scene=detail";
+    } else if (lighting) {
       $("h1").textContent = "阵列材质与光照";
       const captions = document.querySelectorAll("figcaption");
       captions[0].innerHTML = "<b>A　上一版</b><small>8fbfc20</small>";
@@ -244,6 +257,7 @@
       links[0].href = "film-review.html#711";
       links[1].textContent = "上一版交互 ↗";
       links[1].href = "/?film=1&lighting=0&scene=archive";
+      links[2].href = "/?film=1&hero=0&scene=archive";
     } else if (rotors) {
       $("h1").textContent = "双环与盖板";
       const captions = document.querySelectorAll("figcaption");
@@ -275,7 +289,13 @@
       [980, "磨砂消退"],
       [995, "双环"],
     ];
-    let pos = Number(location.hash.slice(1)) || 789,
+    if (!hero) {
+      const link = document.createElement("a");
+      link.href = "?hero=1#980";
+      link.textContent = "抽出材质对照 ↗";
+      $(".links").append(link);
+    }
+    let pos = Number(location.hash.slice(1)) || (hero ? 980 : 789),
       playing = false,
       last = 0;
     function show(n) {
@@ -346,7 +366,7 @@
       (iframe, i) =>
         (iframe.src =
           "/?review=1&freeze=1&time=" + (pos / 25 - 5) +
-          (lighting ? "&film=1&lighting=" : rotors ? "&film=1&lighting=0&stock=" : "&film=") + i),
+          (hero ? "&film=1&hero=" : lighting ? "&film=1&hero=0&lighting=" : rotors ? "&film=1&lighting=0&stock=" : "&film=") + i),
     );
     const ready = setInterval(() => {
       if (
@@ -361,7 +381,7 @@
       show(pos);
       play.disabled = false;
       const result = frames[1].contentWindow.rhine.stats();
-      $("#status").textContent = (lighting && !result.lighting) || (rotors && !result.rotors)
+      $("#status").textContent = (hero && !result.hero) || (lighting && !result.lighting) || (rotors && !result.rotors)
         ? "缺少本机工程数据，右侧已回退"
         : "两侧均由 WebGL 实时绘制";
     }, 120);

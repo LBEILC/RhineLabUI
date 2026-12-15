@@ -43,6 +43,10 @@ export class CardAppearance {
         continue;
       }
       const mat = palette.high.clone();
+      // This is a closed slab. Three adds double-sided glass backfaces to
+      // its transmission target, which would paint a second opaque jacket
+      // between the spools and the emulsion.
+      if (this.stock?.hero && name === "Frosted_Polymer") mat.side = THREE.FrontSide;
       const amount = { value: 0 };
       const clarity = { value: 0 };
       mesh.material = mat;
@@ -97,7 +101,9 @@ export class CardAppearance {
             "#include <color_fragment>\nfloat coverage = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\nif (archiveQuality <= coverage) discard;",
           );
         }
-        if (this.stock && name === "Frosted_Polymer")
+        if (this.stock?.hero)
+          this.stock.hero.shellMaterial(shader, name, this.stock.mould, mesh.userData.filmAssembly);
+        else if (this.stock && name === "Frosted_Polymer")
           this.stock.surface(shader, mesh.userData.filmAssembly);
         else if (this.filmCue) {
           applyFilmShader(shader, name, this.filmCue, false, mesh.userData.filmAssembly, mat.userData.visitReels);

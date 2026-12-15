@@ -2,9 +2,10 @@ import * as THREE from "three";
 import { sampleCurve } from "./decryption";
 import { VisitStock } from "./visit-stock";
 import { VisitRotors } from "./visit-rotors";
+import { VisitHero } from "./visit-hero";
 import { VisitLighting, rackId, rackVertex, trayCount, sampleCount } from "./visit-lighting";
 
-const plates = import.meta.glob<string>("../.tools/visit-stock.json", {
+const plates = import.meta.glob<string>(["../.tools/visit-stock.json", "../.tools/visit-hero.json"], {
   query: "?url", import: "default", eager: true,
 });
 
@@ -22,10 +23,13 @@ export async function loadVisit(filtering: number) {
   const useGraph = full && new URLSearchParams(location.search).get("lighting") !== "0";
   const url = (useGraph && files["../.tools/visit-lighting.bin"]) || files["../.tools/visit-daylight.bin"];
   if (!url) return;
-  const [res, stock, rotors] = await Promise.all([
+  const heroUrl = useGraph && new URLSearchParams(location.search).get("hero") !== "0"
+    && plates["../.tools/visit-hero.json"];
+  const [res, stock, rotors, hero] = await Promise.all([
     fetch(url),
     full ? fetch(plate).then(r => r.json()) : undefined,
     full ? fetch(files["../.tools/visit-rotors.bin"]).then(r => r.arrayBuffer()) : undefined,
+    heroUrl ? fetch(heroUrl).then(r => r.json()) : undefined,
   ]);
   if (!res.ok) throw Error("Visit data unavailable");
   const visit = new Visit(await res.arrayBuffer());
@@ -33,6 +37,8 @@ export async function loadVisit(filtering: number) {
     visit.stock = new VisitStock(stock, filtering);
     if (visit.lighting) visit.lighting.insert = visit.stock.insert();
     visit.rotors = new VisitRotors(rotors);
+    if (visit.lighting && hero)
+      visit.stock.hero = visit.rotors.hero = new VisitHero(hero);
   }
   return visit;
 }
@@ -189,6 +195,7 @@ export class Visit {
   }
   update(source: number | null, detail: number, dark: number) {
     this.stock?.update(source);
+    this.stock?.hero?.update(source);
     this.lighting?.update(source);
     const f = THREE.MathUtils.clamp(source ?? 789, 673, 1024);
     this.frame.value = f;
@@ -257,11 +264,12 @@ export class Visit {
         this.softness.value.z *= 1 - .93 * sharp;
       }
     }
-    this.lighting?.finish.update(source, dark, this.softness.value);
+    this.lighting?.finish.update(source, dark, this.softness.value, !!this.stock?.hero);
     if (this.lighting?.blend) this.softness.value.z = THREE.MathUtils.lerp(
       this.softness.value.z, 1, this.lighting.blend);
   }
   dispose() {
+    this.stock?.hero?.dispose();
     this.lighting?.finish.dispose();
     this.lighting?.insert?.dispose();
     this.stock?.mould.dispose();

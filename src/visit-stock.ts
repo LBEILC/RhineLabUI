@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { VisitHero } from "./visit-hero";
 
 type Layer = [number, string, string, number, string];
 type Stock = { label: Layer[]; layers: Layer[]; samples: number[][] };
@@ -68,6 +69,7 @@ function moulding(layers: Layer[], filtering: number) {
 }
 
 export class VisitStock {
+  hero?: VisitHero;
   readonly mould: THREE.CanvasTexture;
   readonly nodes = new Float32Array(27);
   readonly opening = { value: 0 };
@@ -155,6 +157,7 @@ export class VisitStock {
   }
 
   print(mat: THREE.MeshBasicMaterial) {
+    if (this.hero) mat.toneMapped = true;
     mat.customProgramCacheKey = () => "visit-paper";
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.stock = { value: this.nodes };
@@ -163,6 +166,7 @@ export class VisitStock {
         `#include <begin_vertex>
         transformed.xy += vec2(stock[23]*.99/276.2,stock[24]*.46/118.54);`,
       );
+      if (this.hero) return this.hero.paper(shader);
       shader.fragmentShader = "uniform float stock[27];\n" + shader.fragmentShader.replace(
         "#include <map_fragment>",
         `vec4 ink = texture2D(map,vMapUv);
